@@ -413,8 +413,9 @@ label.centang input{width:18px;height:18px;accent-color:var(--hijau);flex:none;m
 .notula-kop{border-bottom:2.5px solid #000;padding-bottom:10px;margin-bottom:18px}
 .notula-kop-tabel{width:100%;border-collapse:collapse;border:0}
 .notula-kop-tabel td{border:0;padding:0;vertical-align:middle}
-.notula-kop-logo{width:88px;text-align:center;padding-right:10px}
-.notula-kop-logo img{max-width:78px;max-height:78px;object-fit:contain;display:block;margin:0 auto}
+.notula-kop-logo{width:84px;text-align:center;padding-right:8px}
+.notula-kop-logo img{max-width:76px;max-height:76px;object-fit:contain;display:block;margin:0 auto}
+.notula-kop-imbang{width:32px}
 .notula-kop-teks{text-align:center}
 .kop-baris{font-size:15px;font-weight:700;line-height:1.25;letter-spacing:.015em;color:#000}
 .kop-baris.kop-utama{font-size:15.5px}
@@ -452,6 +453,7 @@ label.centang input{width:18px;height:18px;accent-color:var(--hijau);flex:none;m
   .notula-resmi{padding:20px 16px 26px;font-size:13.5px}
   .notula-kop-logo{width:58px;padding-right:8px}
   .notula-kop-logo img{max-width:52px;max-height:52px}
+  .notula-kop-imbang{display:none}
   .kop-baris{font-size:12px}.kop-baris.kop-utama{font-size:12.5px}.kop-sub{font-size:10px}
   .nm-lbl{width:96px}
   .notula-meta td,.notula-isi p,.notula-ttd td{font-size:13.5px}

@@ -11,7 +11,7 @@
    ===================================================================== */
 (function () {
   'use strict';
-  var VERSI = '1.3.1';
+  var VERSI = '1.4.0';
   var S = { me: null, pengaturan: {}, pengguna: [], versi: '', mesin: null,
             timer: null, kunciHandler: null, seq: 0, modeCari: 'kata',
             tabAdmin: 'pengguna', saring: {}, tinjau: null, admin: null,
@@ -309,15 +309,51 @@
             Api.simpanToken(r.data.token);
             terapkanBoot(r.data);
             pergi('dashboard');
+            prefetchPeran();
           });
       });
     };
     /* Pengunjung baru tetap melihat nama instansi/kop/footer dari server;
        gagal pun login di atas sudah tampil dan tidak terhalangi. */
+    Api.hangatkan('app');
     segarkanPublik();
   }
-  function terapkanBoot(d) {
+  function simpanBootSesi(d) {
+    try {
+      if (!d || !d.me) return;
+      sessionStorage.setItem('notulen_boot', JSON.stringify({
+        me: d.me, pengaturan: d.pengaturan || {}, pengguna: d.pengguna || [], versi: d.versi || ''
+      }));
+    } catch (e) {}
+  }
+  function ambilBootSesi() {
+    try { return JSON.parse(sessionStorage.getItem('notulen_boot') || 'null'); } catch (e) { return null; }
+  }
+  function hapusBootSesi() {
+    try { sessionStorage.removeItem('notulen_boot'); } catch (e) {}
+  }
+  function muatUntukRute(rute) {
+    if (rute === 'dashboard') return [['dashboard', {}]];
+    if (rute === 'register') return [['rapat.list', {}]];
+    if (rute === 'tugas') return [['tugas.list', { saya: true }]];
+    if (rute === 'admin' && S.me && S.me.Role === 'Admin') {
+      return [
+        ['user.list', {}], ['pengaturan.list', {}],
+        ['audit.list', { halaman: 1, perHalaman: 50 }],
+        ['rapat.list', { terhapus: true }]
+      ];
+    }
+    return [];
+  }
+  function prefetchPeran() {
+    if (!S.me) return;
+    var daftar = muatUntukRute('register').concat(muatUntukRute('tugas'));
+    if (S.me.Role === 'Admin') daftar = daftar.concat(muatUntukRute('admin'));
+    Data.prefetch(daftar, false);
+  }
+  function terapkanBoot(d, dariSesi) {
     S.me = d.me;
+    Data.setUid(d.me && d.me.UserID);
     /* Kunci publik yang absen dari boot tidak menghapus tampilan yang
        sudah diketahui; nilai yang dikirim server (termasuk kosong) menang. */
     S.pengaturan = Object.assign({}, saringPublik(S.pengaturan), d.pengaturan || {});
@@ -325,10 +361,11 @@
     S.versi = d.versi || '';
     document.title = namaApp();
     simpanCachePublik();
+    if (!dariSesi) simpanBootSesi(d);
     if (d.dashboard) Data.isi('dashboard', {}, { success: true, data: d.dashboard, message: '' });
   }
   function akhiriSesi(pesan) {
-    Api.simpanToken(''); S.me = null; Data.hapusSemua(); S.admin = null; S.tinjau = null;
+    Api.simpanToken(''); hapusBootSesi(); S.me = null; Data.hapusSemua(); S.admin = null; S.tinjau = null;
     if (location.hash !== '#login') location.hash = 'login';
     layarLogin(pesan || '');
   }
@@ -1424,7 +1461,9 @@
         return '<div class="kop-baris' + (idx === kopBaris.length - 1 ? ' kop-utama' : '') + '">' + esc(b) + '</div>';
       }).join('') +
       (kopSub ? '<div class="kop-sub">' + esc(kopSub).replace(/\n/g, '<br>') + '</div>' : '') +
-      '</td></tr></table></div>' +
+      '</td>' +
+      (logoSrc ? '<td class="notula-kop-imbang">&nbsp;</td>' : '') +
+      '</tr></table></div>' +
 
       '<div class="notula-judul">NOTULA</div>' +
 
@@ -1478,7 +1517,8 @@
       '.notula-kop{border-bottom:2.25pt solid #000000;padding-bottom:6pt;margin-bottom:14pt}' +
       '.notula-kop-tabel{width:100%;border-collapse:collapse;border:0}' +
       '.notula-kop-tabel td{border:0;padding:0;vertical-align:middle}' +
-      '.notula-kop-logo{width:76pt;text-align:center;padding-right:8pt}' +
+      '.notula-kop-logo{width:76pt;text-align:center;padding-right:6pt}' +
+      '.notula-kop-imbang{width:28pt}' +
       '.notula-kop-teks{text-align:center}' +
       '.kop-baris{font-family:Arial,sans-serif;font-size:11.5pt;font-weight:bold;line-height:1.22;letter-spacing:0.2pt}' +
       '.kop-baris.kop-utama{font-size:12pt}' +
@@ -1591,8 +1631,10 @@
           'Audio lokal di perangkat notulis tidak dapat dihapus server.</p>', { bahaya: true, ok: 'Hapus rapat' })
           .then(function (ya) {
             if (!ya) return;
-            Api.call('rapat.hapus', { RapatID: rapatId }).then(function (x) {
-              if (x.success) { Data.lupakan(); toast('Rapat dipindahkan ke terhapus.'); pergi('register'); }
+            Api.call('rapat.hapus', { RapatID: rapatId }, {
+              sesudah: [['rapat.list', {}], ['dashboard', {}]]
+            }).then(function (x) {
+              if (x.success) { toast('Rapat dipindahkan ke terhapus.'); pergi('register'); }
               else galat(x);
             });
           });
@@ -1625,9 +1667,11 @@
       $$('[data-status-tugas]').forEach(function (sel) {
         sel.onchange = function () {
           sel.disabled = true;
-          Api.call('tugas.status', { ActionItemID: sel.dataset.statusTugas, Status_Tugas: sel.value }).then(function (x) {
+          Api.call('tugas.status', { ActionItemID: sel.dataset.statusTugas, Status_Tugas: sel.value }, {
+            sesudah: [['dashboard', {}], ['tugas.list', { saya: true }]]
+          }).then(function (x) {
             sel.disabled = false;
-            if (x.success) { Data.lupakan('dashboard', 'rapat.detail'); toast('Status tugas tersimpan.'); }
+            if (x.success) { toast('Status tugas tersimpan.'); }
             else { galat(x); render(); }
           });
         };
@@ -1788,8 +1832,10 @@
       b.onclick = function () {
         konfirmasi('<p>Nonaktifkan pengguna ini? Sesinya dicabut dan login ditolak.</p>', { bahaya: true, ok: 'Nonaktifkan' })
           .then(function (ya) {
-            if (ya) Api.call('user.nonaktifkan', { UserID: b.dataset.nonaktif }).then(function (x) {
-              if (x.success) { Data.lupakan('user.list'); render(); } else galat(x);
+            if (ya) Api.call('user.nonaktifkan', { UserID: b.dataset.nonaktif }, {
+              sesudah: muatUntukRute('admin')
+            }).then(function (x) {
+              if (x.success) { render(); } else galat(x);
             });
           });
       };
@@ -1818,8 +1864,8 @@
       if ($('#a-user-id').value) d.UserID = $('#a-user-id').value;
       if ($('#a-user-sandi').value) d.password = $('#a-user-sandi').value;
       sibuk($('#a-user-simpan'), function () {
-        return Api.call('user.simpan', d).then(function (x) {
-          if (x.success) { Data.lupakan('user.list'); toast('Pengguna tersimpan.'); render(); }
+        return Api.call('user.simpan', d, { sesudah: muatUntukRute('admin') }).then(function (x) {
+          if (x.success) { toast('Pengguna tersimpan.'); render(); }
           else galat(x);
         });
       });
@@ -1893,11 +1939,12 @@
       (p.KOP_LOGO_DATA ? 'Logo tersimpan (' + Math.round(p.KOP_LOGO_DATA.length / 1024) + ' KB).' : 'Otomatis diperkecil ke maks. 180×180 px agar rapi di Word/PDF & ringan di database.') +
       '</span><button type="button" class="tombol kecil bahaya" id="a-logo-hapus"' + (p.KOP_LOGO_DATA ? '' : ' hidden') + '>Hapus logo</button></div>' +
       '</div></div>' +
-      '<label class="lap">Baris kop surat (satu baris per tingkat instansi, huruf kapital)</label>' +
-      '<textarea class="isian" data-atur="KOP_BARIS" style="min-height:110px" placeholder="MAHKAMAH AGUNG REPUBLIK INDONESIA&#10;DIREKTORAT JENDERAL BADAN PERADILAN MILITER&#10;DAN PERADILAN TATA USAHA NEGARA&#10;PENGADILAN TINGGI TATA USAHA NEGARA PALEMBANG&#10;PENGADILAN TATA USAHA NEGARA PALEMBANG">' + esc(p.KOP_BARIS || '') + '</textarea>' +
-      '<p class="bantuan">Bila dikosongkan, kop memakai Nama Instansi di Bagian I.</p>' +
+      '<div class="baris" style="margin-top:12px"><label class="lap tumbuh" style="margin:0">Baris kop surat (satu baris per tingkat instansi, huruf kapital)</label>' +
+      '<button type="button" class="tombol kecil" id="a-kop-isi">Isi format kop PTUN Palembang</button></div>' +
+      '<textarea class="isian" id="a-kop-baris" data-atur="KOP_BARIS" style="min-height:115px;margin-top:6px" placeholder="Ketik baris kop di sini (teks abu-abu ini hanya contoh, belum tersimpan)…">' + esc(p.KOP_BARIS || '') + '</textarea>' +
+      '<p class="bantuan">Bila dikosongkan, kop hanya menampilkan 1 baris Nama Instansi dari Bagian I.</p>' +
       '<label class="lap">Alamat, situs, dan email pada kop surat</label>' +
-      '<textarea class="isian kecil" data-atur="KOP_SUB" placeholder="Jalan Jendral Ahmad Yani No. 67 Plaju Palembang, Provinsi Sumatera Selatan 30266, https://www.ptun-palembang.go.id, ptun.palembang@ptun.org">' + esc(p.KOP_SUB || '') + '</textarea>' +
+      '<textarea class="isian kecil" id="a-kop-sub" data-atur="KOP_SUB" placeholder="Ketik alamat, website, dan email kop surat di sini…">' + esc(p.KOP_SUB || '') + '</textarea>' +
       '<div class="grid2"><div>' +
       lap('NOTULA_KOTA', 'Kota pengesahan (tanda tangan)', 'Contoh: Palembang') +
       lap('NOTULA_PIMPINAN_JABATAN', 'Jabatan pimpinan default', 'Contoh: Ketua PTUN Palembang') +
@@ -1989,6 +2036,21 @@
       $('#a-logo-file').value = '';
       setPreviewLogo('');
     };
+    var btnKopIsi = $('#a-kop-isi');
+    if (btnKopIsi) {
+      btnKopIsi.onclick = function () {
+        $('#a-kop-baris').value =
+          'MAHKAMAH AGUNG REPUBLIK INDONESIA\n' +
+          'DIREKTORAT JENDERAL BADAN PERADILAN MILITER\n' +
+          'DAN PERADILAN TATA USAHA NEGARA\n' +
+          'PENGADILAN TINGGI TATA USAHA NEGARA PALEMBANG\n' +
+          'PENGADILAN TATA USAHA NEGARA PALEMBANG';
+        $('#a-kop-sub').value =
+          'Jalan Jendral Ahmad Yani No. 67 Plaju Palembang, Provinsi Sumatera Selatan 30266,\n' +
+          'https://www.ptun-palembang.go.id, ptun.palembang@ptun.org';
+        toast('Format kop surat diisikan. Klik Simpan pengaturan di bawah.');
+      };
+    }
 
     $('#a-form-atur').onsubmit = function (e) {
       e.preventDefault();
@@ -2622,8 +2684,10 @@
     $$('[data-pulih]').forEach(function (b) {
       b.onclick = function () {
         sibuk(b, function () {
-          return Api.call('rapat.pulih', { RapatID: b.dataset.pulih }).then(function (x) {
-            if (x.success) { Data.lupakan(); render(); } else galat(x);
+          return Api.call('rapat.pulih', { RapatID: b.dataset.pulih }, {
+            sesudah: muatUntukRute('admin').concat([['dashboard', {}]])
+          }).then(function (x) {
+            if (x.success) { render(); } else galat(x);
           });
         });
       };
@@ -2639,9 +2703,11 @@
         $('#m-judul').oninput = function () { $('[data-ok]', m).disabled = this.value !== r.Judul_Rapat; };
         $('[data-batal]', m).onclick = tutupModal;
         $('[data-ok]', m).onclick = function () {
-          Api.call('rapat.hapusPermanen', { RapatID: r.RapatID, konfirmasiJudul: $('#m-judul').value }).then(function (x) {
+          Api.call('rapat.hapusPermanen', { RapatID: r.RapatID, konfirmasiJudul: $('#m-judul').value }, {
+            sesudah: muatUntukRute('admin').concat([['dashboard', {}]])
+          }).then(function (x) {
             tutupModal();
-            if (x.success) { Data.lupakan(); toast('Rapat dihapus permanen.'); render(); } else galat(x);
+            if (x.success) { toast('Rapat dihapus permanen.'); render(); } else galat(x);
           });
         };
       };
@@ -2697,34 +2763,76 @@
   }
 
   /* ---------------- router ---------------- */
-  function render() {
+  function render(pertahankanGulir) {
+    var gulirY = pertahankanGulir ? window.scrollY : 0;
     bersihkanMesin();
     tutupModal();
+    Data.mulaiLayar();
     var seq = ++S.seq;
     if (!Api.urlSiap()) { layarKonfigurasi(); return; }
     var rute = (location.hash || '#dashboard').slice(1).split('/');
     if (!S.me) { layarLogin(''); return; }
-    if (rute[0] === 'login' || rute[0] === '' || rute[0] === 'dashboard') layarDashboard(seq);
+    var p;
+    if (rute[0] === 'login' || rute[0] === '' || rute[0] === 'dashboard') p = layarDashboard(seq);
     else if (rute[0] === 'baru') layarBaru();
-    else if (rute[0] === 'rekam') layarRekam(decodeURIComponent(rute[1] || ''), seq);
-    else if (rute[0] === 'tinjau') layarTinjau(rute[1], seq);
-    else if (rute[0] === 'register') layarRegister(seq);
-    else if (rute[0] === 'detail') layarDetail(rute[1], rute[2] || '', seq);
-    else if (rute[0] === 'tugas') layarTugas(seq);
+    else if (rute[0] === 'rekam') p = layarRekam(decodeURIComponent(rute[1] || ''), seq);
+    else if (rute[0] === 'tinjau') p = layarTinjau(rute[1], seq);
+    else if (rute[0] === 'register') p = layarRegister(seq);
+    else if (rute[0] === 'detail') p = layarDetail(rute[1], rute[2] || '', seq);
+    else if (rute[0] === 'tugas') p = layarTugas(seq);
     else if (rute[0] === 'cari') layarCari();
-    else if (rute[0] === 'admin') layarAdmin(seq);
+    else if (rute[0] === 'admin') p = layarAdmin(seq);
     else if (rute[0] === 'akun') layarAkun();
-    else layarDashboard(seq);
+    else p = layarDashboard(seq);
+    if (pertahankanGulir && gulirY > 0) {
+      Promise.resolve(p).then(function () {
+        if (seq === S.seq) window.scrollTo(0, gulirY);
+      });
+    }
   }
   Api.saatTidakBerwenang = function (pesan) {
     if (S.me) akhiriSesi(pesan || 'Sesi berakhir. Silakan login ulang.');
   };
+  var segarTimer = null;
+  function bolehSegarDiam() {
+    if (S.mesin || /^#(tinjau|baru|rekam|cari)/.test(location.hash)) return false;
+    if ($('#modal') && $('#modal').children.length) return false;
+    var aktif = document.activeElement;
+    if (aktif && /INPUT|TEXTAREA|SELECT/.test(aktif.tagName)) return false;
+    return true;
+  }
   Data.saatSegarBerubah = function () {
-    /* SWR: data basi yang berubah di latar digambar ulang diam-diam,
-       kecuali saat merekam atau menyunting (jangan ganggu isian). */
-    if (!S.mesin && !/^#(tinjau|baru|rekam|cari)/.test(location.hash)) render();
+    /* SWR: data basi yang berubah di latar digambar ulang diam-diam
+       (debounce 120 ms, posisi gulir tetap, tidak mengganggu isian/modal). */
+    clearTimeout(segarTimer);
+    segarTimer = setTimeout(function () {
+      if (bolehSegarDiam()) render(true);
+    }, 120);
   };
-  window.addEventListener('hashchange', render);
+  /* Prefetch niat (gas-scale-turbo2 §4.4): saat kursor/sentuhan/fokus
+     mendekati menu atau judul rapat -> ambil data 100-300 ms sebelum klik. */
+  var niatTerakhir = {};
+  ['mouseover', 'touchstart', 'focusin'].forEach(function (ev) {
+    document.addEventListener(ev, function (e) {
+      if (!S.me || !e.target || !e.target.closest) return;
+      var nav = e.target.closest('[data-nav],[data-nav2]');
+      if (nav) {
+        var r = nav.dataset.nav || nav.dataset.nav2;
+        if (!r || Date.now() - (niatTerakhir['n:' + r] || 0) < 30000) return;
+        var muat = muatUntukRute(r);
+        if (muat.length) { niatTerakhir['n:' + r] = Date.now(); Data.prefetch(muat, true); }
+        return;
+      }
+      var rpt = e.target.closest('[data-rapat]');
+      if (rpt && rpt.dataset.rapat) {
+        var id = rpt.dataset.rapat;
+        if (Date.now() - (niatTerakhir['r:' + id] || 0) < 30000) return;
+        niatTerakhir['r:' + id] = Date.now();
+        Data.prefetch([['rapat.detail', { RapatID: id }]], true);
+      }
+    }, { passive: true });
+  });
+  window.addEventListener('hashchange', function () { render(false); });
   window.addEventListener('online', function () {
     if (S.mesin) S.mesin.kirimAntrean();
     else toast('Jaringan kembali online.');
@@ -2741,9 +2849,34 @@
   muatCachePublik();
   if (!Api.urlSiap()) layarKonfigurasi();
   else if (Api.token()) {
-    Api.call('boot', {}, { langsung: true }).then(function (r) {
-      if (r.success) { terapkanBoot(r.data); render(); }
-      else { Api.simpanToken(''); layarLogin(r.code === 'JARINGAN' ? r.message : 'Sesi berakhir. Silakan login ulang.'); }
-    });
+    var bootLama = ambilBootSesi();
+    if (bootLama && bootLama.me && bootLama.me.UserID) {
+      /* F5 tanpa menunggu (gas-scale-turbo2 §4.3): tampil seketika dari
+         sessionStorage lalu revalidasi boot (1 panggilan tunggal) di latar. */
+      terapkanBoot(bootLama, true);
+      Data.pulihkanSesi(bootLama.me.UserID);
+      var kDash = Data.kunci('dashboard', {});
+      var dashLamaHash = Data.c[kDash] ? Data.c[kDash].h : 0;
+      if (Data.c[kDash]) { Data.c[kDash].basi = false; Data.c[kDash].t = Date.now(); }
+      render(false);
+      var hashLama = Data.hashData(bootLama);
+      Api.call('boot', {}, { langsung: true }).then(function (r) {
+        if (!r.success) {
+          if (r.code !== 'JARINGAN') akhiriSesi(r.message || 'Sesi berakhir. Silakan login ulang.');
+          return;
+        }
+        var baru = { me: r.data.me, pengaturan: r.data.pengaturan || {}, pengguna: r.data.pengguna || [], versi: r.data.versi || '' };
+        var dashBaruHash = r.data.dashboard ? Data.hashData(r.data.dashboard) : dashLamaHash;
+        terapkanBoot(r.data, false);
+        var berubah = Data.hashData(baru) !== hashLama || (dashBaruHash !== dashLamaHash && Data.dipakai[kDash]);
+        if (berubah && bolehSegarDiam()) render(true);
+        prefetchPeran();
+      });
+    } else {
+      Api.call('boot', {}, { langsung: true }).then(function (r) {
+        if (r.success) { terapkanBoot(r.data, false); render(false); prefetchPeran(); }
+        else { Api.simpanToken(''); hapusBootSesi(); layarLogin(r.code === 'JARINGAN' ? r.message : 'Sesi berakhir. Silakan login ulang.'); }
+      });
+    }
   } else layarLogin('');
 })();
