@@ -11,11 +11,11 @@
    ===================================================================== */
 (function () {
   'use strict';
-  var VERSI = '1.1.0';
+  var VERSI = '1.2.0';
   var S = { me: null, pengaturan: {}, pengguna: [], versi: '', mesin: null,
             timer: null, kunciHandler: null, seq: 0, modeCari: 'kata',
             tabAdmin: 'pengguna', saring: {}, tinjau: null, admin: null,
-            publikTerbang: null };
+            publikTerbang: null, drafAudio: {}, audioUrls: [] };
   /* Satu-satunya kunci tampilan publik (kontrak boot.publik). Cache
      localStorage hanya boleh berisi kunci ini — bukan rahasia, bukan
      saklar WA, bukan data pengguna. */
@@ -264,7 +264,7 @@
       'AI menyusun draf ringkasan, keputusan, dan tindak lanjut; manusia yang memutuskan isinya.</p>' +
       '<div class="tata-cara">' +
       '<div><span class="no">01</span><p><b>Buka sesi dan konfirmasi izin</b><span>Judul, hak akses, pembicara, dan cara pencatatan ditetapkan sebelum rapat dimulai.</span></p></div>' +
-      '<div><span class="no">02</span><p><b>Tandai siapa yang bicara</b><span>Satu bahasa aktif yang diganti manual dan chip pembicara — tanpa klaim diarisasi otomatis.</span></p></div>' +
+      '<div><span class="no">02</span><p><b>Tandai atau pisah pembicara</b><span>Pakai chip pembicara manual atau mode AI Gemini untuk memisahkan suara per potongan.</span></p></div>' +
       '<div><span class="no">03</span><p><b>Tinjau sebelum disimpan</b><span>Penanggung jawab atau tenggat yang tidak disebut jelas dibiarkan kosong, bukan dikarang.</span></p></div></div>' +
       '<p class="kaki">Transkrip langsung di Chrome pada umumnya diproses layanan pengenalan suara browser dan butuh internet. ' +
       'Data rapat hanya terlihat oleh yang berhak, ditegakkan di server.</p></section>' +
@@ -475,10 +475,12 @@
         ? 'Merekam audio per ±20 detik lalu AI Gemini otomatis mentranskrip & memisahkan Pembicara 1, 2, dst. Butuh internet & kunci Gemini aktif di Pengaturan AI.'
         : 'Tidak tersedia: butuh HTTPS, MediaRecorder, dan IndexedDB.') + '</small></span></label>' +
       (audioDiizinkan
-        ? '<label><input type="radio" name="b-mode" value="Audio_Lokal"' + (k.mediaRecorder && k.indexedDb ? (k.speech && k.aman ? '' : ' checked') : ' disabled') + '>' +
-          '<span><b>Rekam audio lokal</b><small>Suara ruangan tersimpan per potongan di perangkat ini. Versi ini belum mentranskrip audio secara otomatis — transkrip diisi manual setelah didengar, atau audio diunduh.</small></span></label>'
+        ? '<label><input type="radio" name="b-mode" value="Audio_Lokal"' + (k.mediaRecorder && k.indexedDb && k.aman ? (k.speech ? '' : ' checked') : ' disabled') + '>' +
+          '<span><b>Rekam audio lokal</b><small>' + (k.mediaRecorder && k.indexedDb && k.aman
+            ? 'Suara ruangan tersimpan per potongan (±30 detik) di perangkat ini. Setelah didengar, transkrip bisa diproses sekaligus dengan AI Gemini (pisah suara) atau diisi manual.'
+            : 'Tidak tersedia: butuh HTTPS, MediaRecorder, dan IndexedDB.') + '</small></span></label>'
         : '<div class="pesan">Mode audio lokal tidak diizinkan kebijakan admin (IZIN_AUDIO_LOKAL).</div>') +
-      '<label><input type="radio" name="b-mode" value="Manual"' + ((!k.speech || !k.aman) && !(audioDiizinkan && k.mediaRecorder) ? ' checked' : '') + '>' +
+      '<label><input type="radio" name="b-mode" value="Manual"' + ((!k.speech || !k.aman) && !(k.mediaRecorder && k.indexedDb && k.aman) ? ' checked' : '') + '>' +
       '<span><b>Catat manual saja</b><small>Tanpa mikrofon. Pewaktu, chip pembicara, dan catatan berstempel waktu tetap jalan.</small></span></label></div>' +
       '<label class="izin"><input type="checkbox" id="b-izin"><span><b>Izin perekaman *</b>' +
       '<small>' + esc(teksIzin()) + '</small></span></label>' +
@@ -558,10 +560,16 @@
   }
 
   /* ---------------- ruang rekam ---------------- */
+  function lepasAudioUrls() {
+    (S.audioUrls || []).forEach(function (u) { try { URL.revokeObjectURL(u); } catch (e) {} });
+    S.audioUrls = [];
+  }
   function bersihkanMesin() {
     if (S.timer) { clearInterval(S.timer); S.timer = null; }
     if (S.kunciHandler) { document.removeEventListener('keydown', S.kunciHandler); S.kunciHandler = null; }
     if (S.mesin) { S.mesin.hancurkan(); S.mesin = null; }
+    S.drafAudio = {};
+    lepasAudioUrls();
   }
   function layarRekam(idKlien, seq) {
     return Lokal.ambilSesi(idKlien).then(function (sesi) {
@@ -702,7 +710,10 @@
       : M.status === 'jeda' ? '<button class="tombol-rekam" id="r-lanjut">● Lanjutkan</button>' +
           '<div class="dua"><button class="samping" id="r-kirim">Kirim antrean</button>' +
           '<button class="samping selesai-t" id="r-selesai">Selesai</button></div>'
-      : '<button class="samping selesai-t" id="r-ke-tinjau" style="padding:13px">Ke layar tinjau</button>';
+      : '<button class="samping selesai-t" id="r-ke-tinjau" style="padding:13px"' +
+          (M.memprosesAudio || M.mengirim ? ' disabled' : '') + '>' +
+          (M.memprosesAudio ? 'Menyelesaikan AI (' + M.memprosesAudio + ')…'
+            : M.mengirim ? 'Menyimpan ke server…' : 'Ke layar tinjau') + '</button>';
     var pasang = function (id, fn) { var el = $(id); if (el) el.onclick = function () { sibuk(el, fn); }; };
     pasang('#r-mulai', function () { return M.mulai(); });
     pasang('#r-lanjut', function () { return M.lanjut(); });
@@ -764,15 +775,39 @@
   function gambarAudio() {
     var M = S.mesin; if (!M || !$('#r-audio')) return;
     var sesi = M.sesi;
+    $$('#r-audio [data-teks-audio]').forEach(function (ta) {
+      S.drafAudio[ta.dataset.teksAudio] = ta.value;
+    });
+    var sedangPutar = $$('#r-audio audio').filter(function (el) { return !el.paused && !el.ended; })[0];
+    if (sedangPutar) {
+      var btAll = $('#r-ai-semua');
+      if (btAll) btAll.disabled = !!(M.sedangBatchAi || M.memprosesAudio);
+      sedangPutar.onpause = sedangPutar.onended = function () {
+        sedangPutar.onpause = sedangPutar.onended = null;
+        gambarAudio();
+      };
+      return;
+    }
     Promise.all([Lokal.audioSesi(sesi.ID_Klien), Lokal.perkiraanRuang()]).then(function (x) {
       if (!$('#r-audio') || S.mesin !== M) return;
+      if ($$('#r-audio audio').some(function (el) { return !el.paused && !el.ended; })) return;
+      $$('#r-audio [data-teks-audio]').forEach(function (ta) {
+        S.drafAudio[ta.dataset.teksAudio] = ta.value;
+      });
       var daftar = x[0], ruang = x[1];
-      if (sesi.mode !== 'Audio_Lokal' && !sesi.diarisasiAi && !daftar.length) { $('#r-audio').innerHTML = ''; return; }
+      if (sesi.mode !== 'Audio_Lokal' && !sesi.diarisasiAi && !daftar.length) {
+        lepasAudioUrls();
+        $('#r-audio').innerHTML = ''; return;
+      }
+      lepasAudioUrls();
       var retensi = Number(atur('RETENSI_AUDIO_HARI', '30')) || 30;
       var belumAi = daftar.filter(function (a) { return a.statusAi !== 'selesai' && a.statusAi !== 'memproses'; });
       $('#r-audio').innerHTML = '<div style="border-top:1px solid var(--garis);padding:16px 20px 20px">' +
         '<div class="baris"><h2 class="tumbuh" style="font-size:16px;color:var(--hijau-tua);margin:0">Potongan Audio Lokal</h2>' +
-        (belumAi.length ? '<button class="tombol kecil utama" id="r-ai-semua">Transkrip & Pisah Suara Semua (' + belumAi.length + ')</button>' : '') + '</div>' +
+        (belumAi.length || M.sedangBatchAi
+          ? '<button class="tombol kecil utama" id="r-ai-semua"' + (M.sedangBatchAi || M.memprosesAudio ? ' disabled' : '') + '>' +
+              (M.sedangBatchAi ? 'Memproses AI…' : 'Transkrip & Pisah Suara Semua (' + belumAi.length + ')') + '</button>'
+          : '') + '</div>' +
         '<p class="bantuan">Potongan audio tersimpan di perangkat ini (retensi ' + retensi + ' hari). ' +
         'Anda dapat memutar, mengunduh, mengisi transkrip manual, atau memakai <b>Transkrip & Pisah Suara (AI Gemini)</b>. ' +
         (ruang && ruang.kuota ? ' Ruang browser terpakai ±' + (ruang.dipakai / 1048576).toFixed(1) + ' MB dari ±' +
@@ -782,77 +817,90 @@
         '<div class="daftar-audio jarak-kecil">' +
         (daftar.length ? daftar.map(function (a, i) {
           var badgeAi = a.statusAi === 'selesai' ? '<span class="pil hijau">AI: ' + (a.jumlahSegmenAi || 0) + ' segmen</span>'
-            : a.statusAi === 'memproses' ? '<span class="pil kuning">Memproses AI…</span>'
+            : a.statusAi === 'memproses' ? '<span class="pil">Memproses AI…</span>'
             : a.statusAi === 'gagal' ? '<span class="pil merah" title="' + esc(a.galatAi || '') + '">AI gagal</span>'
             : '';
+          var draf = S.drafAudio[a.id] || '';
           return '<div class="potongan" data-audio="' + esc(a.id) + '"><div class="baris">' +
             '<b class="tumbuh">Potongan ' + (i + 1) + ' · ' + jam(a.waktuDetik) + ' · ' + esc(a.pembicara) + '</b>' +
             badgeAi +
             '<span class="pil abu">' + Math.max(1, Math.round(a.ukuran / 1024)) + ' KB</span>' +
-            '<button class="tombol kecil utama" data-ai-audio="' + esc(a.id) + '"' + (a.statusAi === 'memproses' ? ' disabled' : '') + '>' +
+            '<button class="tombol kecil utama" data-ai-audio="' + esc(a.id) + '"' + (a.statusAi === 'memproses' || M.sedangBatchAi ? ' disabled' : '') + '>' +
               (a.statusAi === 'selesai' ? 'Proses ulang AI' : 'Transkrip AI') + '</button>' +
             '<button class="tombol kecil" data-unduh="' + esc(a.id) + '">Unduh</button>' +
-            '<button class="tombol kecil bahaya" data-hapus-audio="' + esc(a.id) + '">Hapus</button></div>' +
-            (a.statusAi === 'gagal' && a.galatAi ? '<p class="bantuan" style="color:var(--merah);margin:4px 0">' + esc(a.galatAi) + '</p>' : '') +
+            '<button class="tombol kecil bahaya" data-hapus-audio="' + esc(a.id) + '"' + (a.statusAi === 'memproses' ? ' disabled' : '') + '>Hapus</button></div>' +
+            (a.statusAi === 'gagal' && a.galatAi ? '<p class="bantuan" style="color:var(--rekam);margin:4px 0">' + esc(a.galatAi) + '</p>' : '') +
             '<audio controls preload="metadata" data-putar="' + esc(a.id) + '"></audio>' +
             '<label class="lap">Transkrip manual potongan ini</label>' +
-            '<textarea class="isian kecil" data-teks-audio="' + esc(a.id) + '" placeholder="Ketik setelah mendengar…"></textarea>' +
+            '<textarea class="isian kecil" data-teks-audio="' + esc(a.id) + '" placeholder="Ketik setelah mendengar…">' + esc(draf) + '</textarea>' +
             '<button class="tombol kecil utama jarak-kecil" data-simpan-audio="' + esc(a.id) + '">Simpan sebagai segmen manual</button></div>';
         }).join('') : '<div class="kosong">Belum ada potongan. Potongan tertutup otomatis, saat jeda, atau lewat tombol Tutup potongan.</div>') +
         '</div></div>';
       daftar.forEach(function (a) {
         var el = $('[data-putar="' + a.id + '"]');
-        if (el && a.blob) el.src = URL.createObjectURL(a.blob);
+        if (el && a.blob) {
+          var u = URL.createObjectURL(a.blob);
+          S.audioUrls.push(u);
+          el.src = u;
+        }
       });
       $$('[data-unduh]').forEach(function (b) {
         b.onclick = function () {
           var a = daftar.filter(function (x) { return x.id === b.dataset.unduh; })[0];
+          if (!a || !a.blob) return;
+          var u = URL.createObjectURL(a.blob);
           var tautan = document.createElement('a');
-          tautan.href = URL.createObjectURL(a.blob);
+          tautan.href = u;
           tautan.download = 'audio-' + (sesi.RapatID || 'lokal') + '-' + jam(a.waktuDetik).replace(/:/g, '-') +
             (a.mime.indexOf('mp4') >= 0 ? '.m4a' : a.mime.indexOf('ogg') >= 0 ? '.ogg' : '.webm');
           tautan.click();
+          setTimeout(function () { URL.revokeObjectURL(u); }, 4000);
         };
       });
       $$('[data-hapus-audio]').forEach(function (b) {
         b.onclick = function () {
           konfirmasi('<p>Hapus potongan audio ini dari perangkat? Tindakan ini tidak dapat dibatalkan.</p>',
             { bahaya: true, ok: 'Hapus audio' }).then(function (ya) {
-              if (ya) Lokal.hapusAudio(b.dataset.hapusAudio).then(gambarAudio);
+              if (ya) { delete S.drafAudio[b.dataset.hapusAudio]; Lokal.hapusAudio(b.dataset.hapusAudio).then(gambarAudio); }
             });
         };
       });
       $$('[data-simpan-audio]').forEach(function (b) {
         b.onclick = function () {
           var a = daftar.filter(function (x) { return x.id === b.dataset.simpanAudio; })[0];
-          var teks = $('[data-teks-audio="' + a.id + '"]').value;
-          if (M.tambahManual(teks, a.waktuDetik, a.pembicara)) { toast('Segmen manual tersimpan lokal.'); gambarAudio(); }
+          var ta = $('[data-teks-audio="' + a.id + '"]');
+          var teks = ta ? ta.value : '';
+          if (M.tambahManual(teks, a.waktuDetik, a.pembicara)) {
+            delete S.drafAudio[a.id];
+            if (ta) ta.value = '';
+            toast('Segmen manual tersimpan lokal.');
+            gambarAudio();
+          }
         };
       });
       $$('[data-ai-audio]').forEach(function (b) {
         b.onclick = function () {
           var a = daftar.filter(function (x) { return x.id === b.dataset.aiAudio; })[0];
           if (!a) return;
-          sibuk(b, function () {
-            return M.transkripPotongan(a).then(function (h) {
-              toast(h.ok ? ('AI selesai: ' + h.jumlah + ' segmen ditambahkan.') : h.pesan, !h.ok);
+          var jalankan = function () {
+            sibuk(b, function () {
+              return M.transkripPotongan(a).then(function (h) {
+                toast(h.ok ? ('AI selesai: ' + h.jumlah + ' segmen ditambahkan.') : h.pesan);
+              });
             });
-          });
+          };
+          if (a.statusAi === 'selesai') {
+            konfirmasi('<p>Proses ulang potongan ini dengan AI? Segmen AI sebelumnya dari potongan ini akan diganti.</p>',
+              { ok: 'Proses ulang AI' }).then(function (ya) { if (ya) jalankan(); });
+          } else jalankan();
         };
       });
       var btnSemua = $('#r-ai-semua');
       if (btnSemua) {
         btnSemua.onclick = function () {
-          sibuk(btnSemua, function () {
-            var p = Promise.resolve(), ok = 0, tot = 0;
-            belumAi.forEach(function (a) {
-              p = p.then(function () {
-                return M.transkripPotongan(a).then(function (h) { if (h.ok) { ok++; tot += h.jumlah; } });
-              });
-            });
-            return p.then(function () {
-              toast(ok ? ('Selesai: ' + ok + ' potongan (' + tot + ' segmen).') : 'Gagal memproses potongan audio.', !ok);
-            });
+          M.transkripSemua(daftar).then(function (h) {
+            if (h && h.sibuk) return;
+            toast(h.ok ? ('Selesai: ' + h.diproses + ' potongan (' + h.segmen + ' segmen).') : (h.pesan || 'Gagal memproses potongan audio.'));
           });
         };
       }
