@@ -18,12 +18,25 @@
 (function (global) {
   'use strict';
   var JEDA_ULANG = [500, 1000, 2000, 5000, 10000];
-  var POTONGAN_MS = 30000;      // satu potongan audio ±30 detik
+  var POTONGAN_MS = 30000;      // satu potongan audio ±30 detik (Audio_Lokal)
+  var POTONGAN_AI_MS = 20000;   // potongan lebih singkat ±20 detik untuk pisah suara AI
   var BATCH_DEBOUNCE_MS = 3000; // segmen dikirim per kelompok
   var BATCH_MAKS_SEGMEN = 5;    // atau lebih cepat bila sudah sebanyak ini
   var BATCH_UKURAN = 50;
 
   function Pengenalan() { return global.SpeechRecognition || global.webkitSpeechRecognition || null; }
+  function blobKeBase64(blob) {
+    return new Promise(function (ok, gagal) {
+      var fr = new FileReader();
+      fr.onload = function () {
+        var s = String(fr.result || '');
+        var idx = s.indexOf(',');
+        ok(idx >= 0 ? s.slice(idx + 1) : s);
+      };
+      fr.onerror = function () { gagal(fr.error || new Error('Gagal membaca audio.')); };
+      fr.readAsDataURL(blob);
+    });
+  }
 
   var Rekam = {
     kemampuan: function () {
@@ -47,6 +60,7 @@
         peringatan: '',
         mesinMati: false,
         mengirim: false,
+        memprosesAudio: 0,
         terakhirSinkron: '',
         _dasar: Number(sesi.detik) || 0,
         _mulaiPada: 0,
@@ -264,6 +278,73 @@
         if (M.status === 'merekam') mulaiPengenalan();
       };
 
+      /* ---------- transkrip & pisah suara AI per potongan ---------- */
+      M.transkripPotongan = function (a) {
+        if (!a || !a.blob || !a.blob.size) return Promise.resolve({ ok: false, pesan: 'Audio kosong.' });
+        if (!navigator.onLine) {
+          a.statusAi = 'gagal'; a.galatAi = 'Offline — tunggu jaringan untuk memproses AI.';
+          return Lokal.simpanAudio(a).catch(function () {}).then(function () {
+            if (o.saatAudio) o.saatAudio(M);
+            return { ok: false, pesan: a.galatAi };
+          });
+        }
+        a.statusAi = 'memproses'; a.galatAi = '';
+        M.memprosesAudio++;
+        berubah();
+        if (o.saatAudio) o.saatAudio(M);
+        var konteks = M.segmen.slice(-2).map(function (s) {
+          return s.Pembicara + ': ' + s.Teks_Transkrip;
+        }).join('\n');
+        return Promise.all([pastikanServer(), blobKeBase64(a.blob)]).then(function (pair) {
+          var r0 = pair[0], b64 = pair[1];
+          if (r0 && r0.success === false) return r0;
+          return Api.call('ai.transkripAudio', {
+            RapatID: sesi.RapatID || '',
+            audioBase64: b64,
+            mime: a.mime || 'audio/webm',
+            bahasa: a.bahasa || sesi.bahasa,
+            pembicara: sesi.pembicara,
+            konteks: konteks
+          });
+        }).then(function (r) {
+          if (!r || !r.success) {
+            var msg = (r && r.message) || 'Transkrip AI gagal.';
+            a.statusAi = 'gagal'; a.galatAi = msg;
+            if (sesi.diarisasiAi) M.peringatan = msg;
+            return Lokal.simpanAudio(a).catch(function () {}).then(function () {
+              return { ok: false, pesan: msg };
+            });
+          }
+          var segs = (r.data && r.data.segmen) || [];
+          var adaPembicaraBaru = false;
+          segs.forEach(function (s) {
+            var siapa = String(s.pembicara || '').trim() || M.pembicaraAktif();
+            if (sesi.pembicara.indexOf(siapa) < 0) {
+              sesi.pembicara.push(siapa);
+              adaPembicaraBaru = true;
+            }
+            tambahSegmen(s.teks, 'Audio', (a.waktuDetik || 0) + (Number(s.detik) || 0), siapa, a.bahasa || sesi.bahasa);
+          });
+          if (adaPembicaraBaru) simpanSesi();
+          a.statusAi = 'selesai'; a.jumlahSegmenAi = segs.length; a.galatAi = '';
+          if (sesi.diarisasiAi && /Transkrip & pisah suara AI gagal|Penyedia|Gemini/i.test(M.peringatan)) M.peringatan = '';
+          return Lokal.simpanAudio(a).catch(function () {}).then(function () {
+            return { ok: true, jumlah: segs.length };
+          });
+        }).catch(function (err) {
+          var msg = (err && err.message) || 'Gagal memproses audio.';
+          a.statusAi = 'gagal'; a.galatAi = msg;
+          return Lokal.simpanAudio(a).catch(function () {}).then(function () {
+            return { ok: false, pesan: msg };
+          });
+        }).then(function (hasil) {
+          M.memprosesAudio = Math.max(0, M.memprosesAudio - 1);
+          berubah();
+          if (o.saatAudio) o.saatAudio(M);
+          return hasil;
+        });
+      };
+
       /* ---------- audio lokal ---------- */
       function mulaiPotongan() {
         if (!M._stream || M.status !== 'merekam') return;
@@ -281,13 +362,15 @@
           clearTimeout(M._potonganTimer);
           var mulai = M._potonganMulai || { waktu: M.detik(), pembicara: M.pembicaraAktif(), bahasa: sesi.bahasa };
           var blob = new Blob(potongan, { type: rec.mimeType || mime || 'audio/webm' });
-          var selesaiSimpan = blob.size
-            ? Lokal.simpanAudio({
-                id: Lokal.uuid(), RapatKlien: sesi.ID_Klien,
-                waktuDetik: mulai.waktu, pembicara: mulai.pembicara, bahasa: mulai.bahasa,
-                mime: blob.type, ukuran: blob.size, blob: blob,
-                dibuatLokal: new Date().toISOString()
-              }).catch(function () {
+          var recAudio = blob.size ? {
+            id: Lokal.uuid(), RapatKlien: sesi.ID_Klien,
+            waktuDetik: mulai.waktu, pembicara: mulai.pembicara, bahasa: mulai.bahasa,
+            mime: blob.type, ukuran: blob.size, blob: blob,
+            statusAi: '', galatAi: '',
+            dibuatLokal: new Date().toISOString()
+          } : null;
+          var selesaiSimpan = recAudio
+            ? Lokal.simpanAudio(recAudio).catch(function () {
                 M.peringatan = 'Potongan audio gagal disimpan. Ruang penyimpanan browser mungkin penuh.';
               })
             : Promise.resolve();
@@ -295,10 +378,11 @@
             if (M._setelahPotongan) { var f = M._setelahPotongan; M._setelahPotongan = null; f(); }
             berubah();
             if (o.saatAudio) o.saatAudio(M);
+            if (recAudio && sesi.diarisasiAi && !M._hancur) M.transkripPotongan(recAudio);
           });
         };
         rec.start();
-        M._potonganTimer = setTimeout(function () { M.tutupPotongan(true); }, POTONGAN_MS);
+        M._potonganTimer = setTimeout(function () { M.tutupPotongan(true); }, sesi.diarisasiAi ? POTONGAN_AI_MS : POTONGAN_MS);
       }
       M.tutupPotongan = function (lanjutLagi) {
         return new Promise(function (ok) {
@@ -336,7 +420,7 @@
         sesi.pernahMulai = true;
         sesi.statusLokal = 'Berlangsung';
         simpanSesi(); berubah();
-        var mesin = sesi.mode === 'Audio_Lokal' ? mulaiAudio()
+        var mesin = (sesi.mode === 'Audio_Lokal' || sesi.diarisasiAi) ? mulaiAudio()
           : Promise.resolve().then(function () { if (!sesi.manualSaja) mulaiPengenalan(); return true; });
         return mesin.then(function (okMesin) {
           if (pertama && sesi.RapatID && navigator.onLine) {
@@ -383,7 +467,7 @@
         sesi.bahasa = b;
         M._interimPembicara = null; M._interimWaktu = null;
         simpanSesi();
-        if (M.status === 'merekam' && sesi.mode !== 'Audio_Lokal' && !sesi.manualSaja) {
+        if (M.status === 'merekam' && sesi.mode !== 'Audio_Lokal' && !sesi.diarisasiAi && !sesi.manualSaja) {
           hentikanPengenalan(true);
           M._ulang = 0;
           setTimeout(function () { if (M.status === 'merekam' && !M._hancur) mulaiPengenalan(); }, 180);

@@ -470,6 +470,10 @@
       '<span><b>Transkrip langsung</b><small>' + (k.speech && k.aman
         ? 'Web Speech API browser. Di Chrome suara pada umumnya diproses layanan server browser dan butuh internet.'
         : 'Tidak tersedia: ' + (!k.aman ? 'halaman harus HTTPS.' : 'browser ini tidak menyediakan pengenalan suara. Gunakan Chrome mutakhir, audio lokal, atau catatan manual.')) + '</small></span></label>' +
+      '<label><input type="radio" name="b-mode" value="AI_Diarisasi"' + (k.mediaRecorder && k.indexedDb && k.aman ? '' : ' disabled') + '>' +
+      '<span><b>Transkrip & pisah suara otomatis (AI)</b><small>' + (k.mediaRecorder && k.indexedDb && k.aman
+        ? 'Merekam audio per ±20 detik lalu AI Gemini otomatis mentranskrip & memisahkan Pembicara 1, 2, dst. Butuh internet & kunci Gemini aktif di Pengaturan AI.'
+        : 'Tidak tersedia: butuh HTTPS, MediaRecorder, dan IndexedDB.') + '</small></span></label>' +
       (audioDiizinkan
         ? '<label><input type="radio" name="b-mode" value="Audio_Lokal"' + (k.mediaRecorder && k.indexedDb ? (k.speech && k.aman ? '' : ' checked') : ' disabled') + '>' +
           '<span><b>Rekam audio lokal</b><small>Suara ruangan tersimpan per potongan di perangkat ini. Versi ini belum mentranskrip audio secara otomatis — transkrip diisi manual setelah didengar, atau audio diunduh.</small></span></label>'
@@ -532,6 +536,7 @@
       };
       var sesi = { ID_Klien: idKlien, RapatID: '', UserID: S.me.UserID, rapat: rapat,
                    mode: rapat.Mode_Sesi, manualSaja: modePilihan === 'Manual',
+                   diarisasiAi: modePilihan === 'AI_Diarisasi',
                    bahasa: rapat.Bahasa, pembicara: pembicara, aktif: 0, detik: 0,
                    statusLokal: 'Draft', pernahMulai: false, perluMulai: false, penanda: [] };
       sibuk($('#b-buat'), function () {
@@ -578,7 +583,7 @@
           '<div><small>Nomor rapat</small><b id="r-nomor">' + esc(sesi.RapatID || 'Lokal — belum tersinkron') + '</b></div>' +
           '<div><small>Tanggal</small><b>' + esc(tanggalId(r.Tanggal)) + '</b></div>' +
           '<div><small>Notulis</small><b>' + esc(S.me.Nama_Lengkap) + '</b></div>' +
-          '<div><small>Cara pencatatan</small><b>' + esc(sesi.mode === 'Audio_Lokal' ? 'Audio lokal' : sesi.manualSaja ? 'Catatan manual' : 'Transkrip langsung') + ' · izin tercatat</b></div></div>' +
+          '<div><small>Cara pencatatan</small><b>' + esc(sesi.mode === 'Audio_Lokal' ? 'Audio lokal' : sesi.diarisasiAi ? 'Pisah suara otomatis (AI)' : sesi.manualSaja ? 'Catatan manual' : 'Transkrip langsung') + ' · izin tercatat</b></div></div>' +
           '<div id="r-peringatan"></div>' +
           '<div class="rekam-grid jarak"><section class="kartu">' +
           '<div class="transkrip-kepala"><h2>Risalah Langsung</h2><span class="pil biru" id="r-jumlah"></span>' +
@@ -598,7 +603,9 @@
           '<div class="sinkron" id="r-sinkron"></div>' +
           '</div></section>' +
           '<section class="kartu panel-samping"><div class="kepala-kartu"><h2>Penandaan Pembicara</h2></div><div class="badan">' +
-          '<p class="bantuan" style="margin:0 0 10px">Manual, bukan diarisasi. Tekan chip atau tombol 1–9 saat pembicara berganti.</p>' +
+          '<p class="bantuan" style="margin:0 0 10px">' + (sesi.diarisasiAi
+            ? 'Mode AI aktif: suara dipisahkan otomatis per ±20 detik. Anda tetap bisa tambah/ganti nama chip atau koreksi manual.'
+            : 'Manual, bukan diarisasi. Tekan chip atau tombol 1–9 saat pembicara berganti.') + '</p>' +
           '<div class="chip-pembicara" id="r-chip"></div>' +
           '<div class="baris jarak-kecil"><input class="isian tumbuh" id="r-pembicara-baru" placeholder="Nama pembicara baru" style="min-height:42px">' +
           '<button class="tombol kecil" id="r-tambah-pembicara">Tambah</button>' +
@@ -684,13 +691,13 @@
     $('#r-titik').classList.toggle('mati', M.status !== 'merekam' || M.mesinMati);
     $('#r-peringatan').innerHTML = M.peringatan
       ? '<div class="pesan' + (M.mesinMati ? ' bahaya' : '') + '" role="alert"><b>Perhatian.</b> ' + esc(M.peringatan) +
-        (M.mesinMati && M.status === 'merekam' && sesi.mode !== 'Audio_Lokal'
+        (M.mesinMati && M.status === 'merekam' && sesi.mode !== 'Audio_Lokal' && !sesi.diarisasiAi
           ? ' <button class="tombol kecil utama" id="r-lanjut-mesin" style="margin-left:8px">Lanjutkan pengenalan</button>' : '') + '</div>' : '';
     var lm = $('#r-lanjut-mesin'); if (lm) lm.onclick = function () { M.lanjutkanPengenalan(); };
     $('#r-kontrol').innerHTML =
       M.status === 'siap' ? '<button class="tombol-rekam" id="r-mulai">● Mulai Perekaman</button>'
       : M.status === 'merekam' ? '<button class="tombol-rekam jeda" id="r-jeda">Jeda</button>' +
-          '<div class="dua">' + (sesi.mode === 'Audio_Lokal' ? '<button class="samping" id="r-potongan">Tutup potongan</button>' : '<button class="samping" id="r-kirim">Kirim antrean</button>') +
+          '<div class="dua">' + ((sesi.mode === 'Audio_Lokal' || sesi.diarisasiAi) ? '<button class="samping" id="r-potongan">Tutup potongan</button>' : '<button class="samping" id="r-kirim">Kirim antrean</button>') +
           '<button class="samping selesai-t" id="r-selesai">Selesai</button></div>'
       : M.status === 'jeda' ? '<button class="tombol-rekam" id="r-lanjut">● Lanjutkan</button>' +
           '<div class="dua"><button class="samping" id="r-kirim">Kirim antrean</button>' +
@@ -723,7 +730,8 @@
       '<div><span class="titik' + (n || M.mengirim ? ' kuning' : '') + '"></span><span id="r-sinkron-teks">' +
       (M.mengirim ? 'Menyimpan ke server…' : n ? n + ' segmen menunggu jaringan' :
         sesi.RapatID ? 'Tersimpan di server' : 'Belum tersinkron') + '</span></div>' +
-      '<div><span class="titik"></span>Draf lokal tersimpan otomatis (IndexedDB)</div>';
+      '<div><span class="titik"></span>Draf lokal tersimpan otomatis (IndexedDB)</div>' +
+      (M.memprosesAudio ? '<div><span class="titik kuning"></span>AI memisahkan suara (' + M.memprosesAudio + ' potongan)…</div>' : '');
     $('#r-jumlah').textContent = M.segmen.length + ' segmen';
     $('#r-chip').innerHTML = sesi.pembicara.map(function (p, i) {
       return '<button class="chip' + (i === sesi.aktif ? ' aktif' : '') + '" data-chip="' + i + '">' +
@@ -737,8 +745,10 @@
     };
     $('#r-aliran').innerHTML = (M.segmen.length || M.interim ? '' :
       '<div class="kosong">' + (sesi.mode === 'Audio_Lokal'
-        ? 'Belum ada transkrip. Audio tersimpan per potongan; dengarkan lalu isi transkrip manual di bawah.'
-        : 'Belum ada segmen. Tekan Mulai, lalu bicara dekat mikrofon.') + '</div>') +
+        ? 'Belum ada transkrip. Audio tersimpan per potongan; klik Transkrip & Pisah Suara (AI) atau isi manual di bawah.'
+        : sesi.diarisasiAi
+          ? 'Belum ada segmen. Tekan Mulai; transkrip & pemisahan pembicara oleh AI muncul otomatis tiap ±20 detik (atau tekan Tutup potongan).'
+          : 'Belum ada segmen. Tekan Mulai, lalu bicara dekat mikrofon.') + '</div>') +
       M.segmen.map(function (s, i) {
         return '<div class="segmen"><span class="no-seg">' + (i + 1) + '</span>' +
           '<span class="waktu">' + jam(s.Waktu_Detik) + '</span><div>' +
@@ -757,29 +767,38 @@
     Promise.all([Lokal.audioSesi(sesi.ID_Klien), Lokal.perkiraanRuang()]).then(function (x) {
       if (!$('#r-audio') || S.mesin !== M) return;
       var daftar = x[0], ruang = x[1];
-      if (sesi.mode !== 'Audio_Lokal' && !daftar.length) { $('#r-audio').innerHTML = ''; return; }
+      if (sesi.mode !== 'Audio_Lokal' && !sesi.diarisasiAi && !daftar.length) { $('#r-audio').innerHTML = ''; return; }
       var retensi = Number(atur('RETENSI_AUDIO_HARI', '30')) || 30;
+      var belumAi = daftar.filter(function (a) { return a.statusAi !== 'selesai' && a.statusAi !== 'memproses'; });
       $('#r-audio').innerHTML = '<div style="border-top:1px solid var(--garis);padding:16px 20px 20px">' +
-        '<h2 style="font-size:16px;color:var(--hijau-tua)">Potongan Audio Lokal</h2>' +
-        '<p class="bantuan">Versi ini <b>belum mentranskrip audio secara otomatis atau lewat cloud</b>. ' +
-        'Dengarkan potongan, isi transkrip manual, atau unduh berkasnya. Audio tidak diunggah diam-diam dan tidak disimpan server. ' +
-        'Retensi perangkat ' + retensi + ' hari.' +
+        '<div class="baris"><h2 class="tumbuh" style="font-size:16px;color:var(--hijau-tua);margin:0">Potongan Audio Lokal</h2>' +
+        (belumAi.length ? '<button class="tombol kecil utama" id="r-ai-semua">Transkrip & Pisah Suara Semua (' + belumAi.length + ')</button>' : '') + '</div>' +
+        '<p class="bantuan">Potongan audio tersimpan di perangkat ini (retensi ' + retensi + ' hari). ' +
+        'Anda dapat memutar, mengunduh, mengisi transkrip manual, atau memakai <b>Transkrip & Pisah Suara (AI Gemini)</b>. ' +
         (ruang && ruang.kuota ? ' Ruang browser terpakai ±' + (ruang.dipakai / 1048576).toFixed(1) + ' MB dari ±' +
           Math.round(ruang.kuota / 1048576) + ' MB — perkiraan, bukan jaminan arsip.' : '') + '</p>' +
         ((sesi.penanda || []).length ? '<p class="bantuan"><b>Penanda pembicara:</b> ' +
           sesi.penanda.map(function (p) { return jam(p.waktuDetik) + ' ' + esc(p.pembicara); }).join(' · ') + '</p>' : '') +
         '<div class="daftar-audio jarak-kecil">' +
         (daftar.length ? daftar.map(function (a, i) {
+          var badgeAi = a.statusAi === 'selesai' ? '<span class="pil hijau">AI: ' + (a.jumlahSegmenAi || 0) + ' segmen</span>'
+            : a.statusAi === 'memproses' ? '<span class="pil kuning">Memproses AI…</span>'
+            : a.statusAi === 'gagal' ? '<span class="pil merah" title="' + esc(a.galatAi || '') + '">AI gagal</span>'
+            : '';
           return '<div class="potongan" data-audio="' + esc(a.id) + '"><div class="baris">' +
             '<b class="tumbuh">Potongan ' + (i + 1) + ' · ' + jam(a.waktuDetik) + ' · ' + esc(a.pembicara) + '</b>' +
+            badgeAi +
             '<span class="pil abu">' + Math.max(1, Math.round(a.ukuran / 1024)) + ' KB</span>' +
+            '<button class="tombol kecil utama" data-ai-audio="' + esc(a.id) + '"' + (a.statusAi === 'memproses' ? ' disabled' : '') + '>' +
+              (a.statusAi === 'selesai' ? 'Proses ulang AI' : 'Transkrip AI') + '</button>' +
             '<button class="tombol kecil" data-unduh="' + esc(a.id) + '">Unduh</button>' +
             '<button class="tombol kecil bahaya" data-hapus-audio="' + esc(a.id) + '">Hapus</button></div>' +
+            (a.statusAi === 'gagal' && a.galatAi ? '<p class="bantuan" style="color:var(--merah);margin:4px 0">' + esc(a.galatAi) + '</p>' : '') +
             '<audio controls preload="metadata" data-putar="' + esc(a.id) + '"></audio>' +
             '<label class="lap">Transkrip manual potongan ini</label>' +
             '<textarea class="isian kecil" data-teks-audio="' + esc(a.id) + '" placeholder="Ketik setelah mendengar…"></textarea>' +
             '<button class="tombol kecil utama jarak-kecil" data-simpan-audio="' + esc(a.id) + '">Simpan sebagai segmen manual</button></div>';
-        }).join('') : '<div class="kosong">Belum ada potongan. Potongan tertutup tiap ±30 detik, saat jeda, atau tombol Tutup potongan.</div>') +
+        }).join('') : '<div class="kosong">Belum ada potongan. Potongan tertutup otomatis, saat jeda, atau lewat tombol Tutup potongan.</div>') +
         '</div></div>';
       daftar.forEach(function (a) {
         var el = $('[data-putar="' + a.id + '"]');
@@ -810,6 +829,33 @@
           if (M.tambahManual(teks, a.waktuDetik, a.pembicara)) { toast('Segmen manual tersimpan lokal.'); gambarAudio(); }
         };
       });
+      $$('[data-ai-audio]').forEach(function (b) {
+        b.onclick = function () {
+          var a = daftar.filter(function (x) { return x.id === b.dataset.aiAudio; })[0];
+          if (!a) return;
+          sibuk(b, function () {
+            return M.transkripPotongan(a).then(function (h) {
+              toast(h.ok ? ('AI selesai: ' + h.jumlah + ' segmen ditambahkan.') : h.pesan, !h.ok);
+            });
+          });
+        };
+      });
+      var btnSemua = $('#r-ai-semua');
+      if (btnSemua) {
+        btnSemua.onclick = function () {
+          sibuk(btnSemua, function () {
+            var p = Promise.resolve(), ok = 0, tot = 0;
+            belumAi.forEach(function (a) {
+              p = p.then(function () {
+                return M.transkripPotongan(a).then(function (h) { if (h.ok) { ok++; tot += h.jumlah; } });
+              });
+            });
+            return p.then(function () {
+              toast(ok ? ('Selesai: ' + ok + ' potongan (' + tot + ' segmen).') : 'Gagal memproses potongan audio.', !ok);
+            });
+          });
+        };
+      }
     });
   }
 
