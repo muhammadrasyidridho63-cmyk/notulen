@@ -11,7 +11,7 @@
    ===================================================================== */
 (function () {
   'use strict';
-  var VERSI = '1.3.0';
+  var VERSI = '1.3.1';
   var S = { me: null, pengaturan: {}, pengguna: [], versi: '', mesin: null,
             timer: null, kunciHandler: null, seq: 0, modeCari: 'kata',
             tabAdmin: 'pengguna', saring: {}, tinjau: null, admin: null,
@@ -748,7 +748,8 @@
           ? ' <button class="tombol kecil utama" id="r-lanjut-mesin" style="margin-left:8px">Lanjutkan pengenalan</button>' : '') + '</div>' : '';
     var lm = $('#r-lanjut-mesin'); if (lm) lm.onclick = function () { M.lanjutkanPengenalan(); };
     $('#r-kontrol').innerHTML =
-      M.status === 'siap' ? '<button class="tombol-rekam" id="r-mulai">● Mulai Perekaman</button>'
+      M.status === 'siap' ? '<button class="tombol-rekam" id="r-mulai">' + (sesi.manualSaja ? '● Mulai Pewaktu' : '● Mulai Perekaman') + '</button>' +
+          (sesi.manualSaja || M.segmen.length ? '<button class="samping selesai-t" id="r-selesai" style="padding:11px">Selesai</button>' : '')
       : M.status === 'merekam' ? '<button class="tombol-rekam jeda" id="r-jeda">Jeda</button>' +
           '<div class="dua">' + ((sesi.mode === 'Audio_Lokal' || sesi.diarisasiAi) ? '<button class="samping" id="r-potongan">Tutup potongan</button>' : '<button class="samping" id="r-kirim">Kirim antrean</button>') +
           '<button class="samping selesai-t" id="r-selesai">Selesai</button></div>'
@@ -1095,7 +1096,7 @@
       if (denganDasar && T.rapat.Diperbarui_Pada) d.dasarDiperbarui = T.rapat.Diperbarui_Pada;
       return Api.call('rapat.ubah', d);
     }
-    return sibuk(tombol, function () {
+    var jalan = function () {
       return kirim(true).then(function (r) {
         if (r.success) {
           T.rapat = r.data.rapat;
@@ -1125,6 +1126,11 @@
         }
         galat(r);
       });
+    };
+    return sibuk(tombol, function () {
+      var p = (T._antreSimpan || Promise.resolve()).then(jalan, jalan);
+      T._antreSimpan = p.catch(function () {});
+      return p;
     });
   }
   function pasangTinjau() {
