@@ -1,0 +1,17 @@
+{
+  "name": "Notulen Rapat",
+  "short_name": "Notulen",
+  "description": "Pencatatan rapat dari mikrofon notulis, draf AI yang ditinjau manusia, register notulen dan tindak lanjut.",
+  "lang": "id",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#eef1ef",
+  "theme_color": "#012d1d",
+  "icons": [
+    { "src": "./icons/ikon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "./icons/ikon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "./icons/ikon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "./icons/ikon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
