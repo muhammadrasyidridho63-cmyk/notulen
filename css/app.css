@@ -1,4 +1,4 @@
-/* Notulen Rapat v1.0.0 — kop hijau tua/emas, register, dokumen dinas (dari mockup resmi yang disetujui). */
+/* Notulen Rapat v1.1.0 — kop hijau tua/emas, register, dokumen dinas (dari mockup resmi yang disetujui). */
 
 :root{
   --hijau:#1b4332; --hijau-tua:#012d1d; --hijau-sedang:#2d6a4f; --hijau-muda:#e8efea;
@@ -27,9 +27,7 @@ a{color:var(--hijau)}
 /* ============ kop aplikasi & navigasi dinas ============ */
 .kop{background:var(--hijau-tua);color:#fff;border-bottom:4px solid var(--emas)}
 .kop-in{max-width:1220px;margin:0 auto;display:flex;align-items:center;gap:18px;padding:18px 24px 16px}
-.penanda{width:58px;height:58px;flex:none;border:1.5px solid rgba(255,198,65,.85);display:grid;place-items:center;position:relative;color:#fff}
-.penanda::after{content:"";position:absolute;inset:4px;border:1px solid rgba(255,255,255,.3)}
-.penanda b{font-size:27px;font-weight:800;line-height:1}
+.kop-logo{width:58px;height:58px;flex:none;display:block;object-fit:contain}
 .kop-teks{min-width:0}
 .kop-teks .sistem{font-size:12px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:#c7d6cb}
 .kop-teks .nama{font-size:29px;font-weight:800;letter-spacing:.035em;line-height:1.08;margin-top:2px;text-transform:uppercase}
@@ -300,8 +298,7 @@ textarea.isian{resize:vertical;min-height:92px;line-height:1.6}
 }
 @media (max-width:820px){
   .kop-in{padding:14px 16px 12px;gap:13px}
-  .penanda{width:46px;height:46px}
-  .penanda b{font-size:21px}
+  .kop-logo{width:46px;height:46px}
   .kop-teks .sistem{display:none}
   .kop-teks .nama{font-size:17px;white-space:nowrap}
   .kop-teks .kepanjangan{display:none}
@@ -384,7 +381,30 @@ textarea.isian.kecil{min-height:64px}
 .kode{font-family:var(--mono);font-size:12.5px;background:var(--abu-panel);border:1px solid var(--garis);padding:2px 7px;word-break:break-all}
 label.centang{display:flex;gap:9px;align-items:flex-start;font-size:13.5px;margin-top:10px;cursor:pointer}
 label.centang input{width:18px;height:18px;accent-color:var(--hijau);flex:none;margin-top:2px}
-.kaki-app{max-width:1220px;margin:36px auto 0;padding:16px 24px;border-top:1px solid var(--garis);color:var(--tinta2);font-size:12px;display:flex;gap:14px;flex-wrap:wrap}
+/* footer resmi: alur normal, bukan fixed — nav bawah HP tidak tertutup
+   (padding bawah .isi di HP memberi ruangnya) */
+.kaki-app{max-width:1172px;width:calc(100% - 48px);margin:40px auto 0;background:var(--hijau-tua);border-top:4px solid var(--emas);color:#c7d6cb;font-size:13px}
+.kaki-atas{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:26px;padding:26px 28px 22px}
+.kaki-kolom{min-width:0}
+.kaki-kolom h2{font-size:11.5px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:#fff;margin-bottom:12px}
+.kaki-kolom p{margin-top:6px;line-height:1.6;overflow-wrap:anywhere}
+.kaki-kolom a{color:var(--emas);text-decoration:none}
+.kaki-kolom a:hover{text-decoration:underline;text-underline-offset:3px}
+.kaki-kolom ul{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.kaki-merek b{color:#fff;font-size:15.5px;letter-spacing:.02em}
+.kaki-bawah{display:flex;gap:8px 18px;flex-wrap:wrap;padding:14px 28px;border-top:1px solid rgba(255,255,255,.16);font-size:12px;color:#a9bfae}
+.judul-bagian{font-size:16px;font-weight:800;color:var(--hijau-tua);padding-bottom:9px;border-bottom:2px solid var(--hijau);position:relative}
+.judul-bagian::after{content:"";position:absolute;left:0;bottom:-2px;width:48px;height:2px;background:var(--emas)}
+.judul-bagian .romawi{color:var(--emas-tua);margin-right:8px}
+.tumpuk-kecil{display:grid;gap:9px}
+.tautan-baris{display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr) auto;gap:9px;align-items:center}
+.tautan-baris .isian{min-height:44px}
+.saklar-baris{display:flex;gap:12px;border:1.5px solid var(--garis);border-left:5px solid var(--emas);background:#fdf8e7;padding:14px 16px;cursor:pointer;align-items:flex-start}
+.saklar-baris input{width:21px;height:21px;accent-color:var(--hijau);flex:none;margin-top:2px}
+.saklar-baris b{display:block;color:var(--hijau-tua);font-size:14.5px}
+.saklar-baris small{color:var(--tinta2);display:block;margin-top:2px;font-size:12.5px;line-height:1.5}
+.event-wa{border:1px solid var(--garis);border-left:5px solid var(--hijau);padding:14px 16px;background:#fff}
+.event-wa label.lap{margin-top:10px}
 .ais .ais-card,.ais .ais-info,.ais .ais-btn,.ais .ais-select,.ais .ais-input{border-radius:4px!important}
 .ais .ais-chip{border-radius:2px!important}
 #cetak{display:none}
@@ -397,6 +417,14 @@ label.centang input{width:18px;height:18px;accent-color:var(--hijau);flex:none;m
   .meta-dokumen>div{padding:10px 13px}
   .catatan-manual{flex-direction:column}
   .modal{padding:19px}
+  .tab-baris button{flex:1 1 30%}
+  .kaki-app{width:calc(100% - 30px);margin-top:30px}
+  .kaki-atas{grid-template-columns:minmax(0,1fr);gap:18px;padding:20px 18px 16px}
+  .kaki-bawah{padding:12px 18px}
+  .tautan-baris{grid-template-columns:minmax(0,1fr) auto}
+  .tautan-baris [data-tautan-url]{grid-column:1}
+  .tautan-baris [data-hapus-tautan]{grid-row:1/3;grid-column:2}
+  .event-wa{padding:12px 13px}
 }
 @media print{
   body{background:#fff}

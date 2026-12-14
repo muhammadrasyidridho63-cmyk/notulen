@@ -1,17 +1,28 @@
 /* =====================================================================
-   app.js — Notulen Rapat v1.0.0 (frontend statis vanilla, tanpa CDN)
+   app.js — Notulen Rapat v1.1.0 (frontend statis vanilla, tanpa CDN)
    Arah resmi mockup yang disetujui: kop hijau tua bergaris emas,
-   penanda N netral, register bernomor, dokumen dinas. Nama aplikasi
+   ikon produk nonresmi "N Titik Rekam" (bukan lambang PTUN/MA),
+   register bernomor, dokumen dinas.
+   Tampilan publik (kop/footer) dari action boot.publik; WhatsApp,
+   CRM, dan blast khusus Admin. Nama aplikasi
    dan instansi diambil dari Pengaturan server, tidak dikarang di kode.
    Semua teks pengguna/AI diescape. Hak akses ditegakkan server;
    menyembunyikan menu di sini hanya kerapian, bukan keamanan.
    ===================================================================== */
 (function () {
   'use strict';
-  var VERSI = '1.0.0';
+  var VERSI = '1.1.0';
   var S = { me: null, pengaturan: {}, pengguna: [], versi: '', mesin: null,
             timer: null, kunciHandler: null, seq: 0, modeCari: 'kata',
-            tabAdmin: 'pengguna', saring: {}, tinjau: null, admin: null };
+            tabAdmin: 'pengguna', saring: {}, tinjau: null, admin: null,
+            publikTerbang: null };
+  /* Satu-satunya kunci tampilan publik (kontrak boot.publik). Cache
+     localStorage hanya boleh berisi kunci ini — bukan rahasia, bukan
+     saklar WA, bukan data pengguna. */
+  var KUNCI_PUBLIK = ['NAMA_APLIKASI', 'NAMA_INSTANSI', 'TAGLINE_HEADER',
+    'FOOTER_DESKRIPSI', 'FOOTER_ALAMAT', 'FOOTER_TELEPON', 'FOOTER_EMAIL',
+    'FOOTER_TAUTAN_JSON', 'FOOTER_HAK_CIPTA', 'APP_URL'];
+  var TAGLINE_BAWAAN = 'Transkrip langsung · draf AI ditinjau manusia · register notulen';
   var WARNA = ['#1b4332', '#2e7d52', '#7c5800', '#3f5a68', '#6b7280', '#5b4a68', '#74532a', '#2f5d62', '#63413a'];
   var BULAN = ['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];
 
@@ -25,6 +36,67 @@
   function benar(v) { return /^(true|1|ya|aktif)$/i.test(String(v == null ? '' : v).trim()); }
   function atur(k, bawaan) { var v = S.pengaturan[k]; return v == null || v === '' ? (bawaan || '') : String(v); }
   function namaApp() { return atur('NAMA_APLIKASI', 'Notulen Rapat'); }
+  /* Tautan hanya http/https, divalidasi ulang di sini walau server sudah
+     memvalidasi: javascript:/data: dan sejenisnya dibuang, bukan digambar. */
+  function urlAman(v) {
+    var s = String(v == null ? '' : v).trim();
+    if (!/^https?:\/\//i.test(s)) return '';
+    try {
+      var u = new URL(s);
+      return (u.protocol === 'http:' || u.protocol === 'https:') && u.hostname ? s : '';
+    } catch (e) { return ''; }
+  }
+  function daftarTautan(v) {
+    var a = v;
+    if (typeof a === 'string') { try { a = JSON.parse(a || '[]'); } catch (e) { a = []; } }
+    if (!Array.isArray(a)) return [];
+    return a.map(function (t) {
+      return { label: String((t && t.label) || '').trim(), url: urlAman(t && t.url) };
+    }).filter(function (t) { return t.label && t.url; }).slice(0, 8);
+  }
+  function saringPublik(p) {
+    var keluar = {};
+    KUNCI_PUBLIK.forEach(function (k) {
+      if (p && p[k] != null) keluar[k] = String(p[k]);
+    });
+    return keluar;
+  }
+  function simpanCachePublik() {
+    try {
+      localStorage.setItem('notulen_tampilan_publik',
+        JSON.stringify({ pengaturan: saringPublik(S.pengaturan), versi: S.versi || '' }));
+    } catch (e) {}
+  }
+  function muatCachePublik() {
+    try {
+      var d = JSON.parse(localStorage.getItem('notulen_tampilan_publik') || 'null');
+      if (d && d.pengaturan) { S.pengaturan = saringPublik(d.pengaturan); S.versi = String(d.versi || ''); }
+    } catch (e) {}
+  }
+  /* Field yang dikosongkan server harus ikut hilang, jadi kunci publik
+     lama dihapus dulu sebelum respons dipasang. */
+  function terapkanPublik(d) {
+    d = d || {};
+    KUNCI_PUBLIK.forEach(function (k) { delete S.pengaturan[k]; });
+    Object.assign(S.pengaturan, saringPublik(d.pengaturan || {}));
+    if (d.versi) S.versi = String(d.versi);
+    document.title = namaApp();
+    simpanCachePublik();
+  }
+  /* Boot publik di latar: login tampil seketika dengan cache/fallback,
+     kop dan footer diperbarui di tempat saat server menjawab (isian
+     formulir login tidak disentuh). Gagal jaringan = diam, login jalan. */
+  function segarkanPublik() {
+    if (S.publikTerbang || !Api.urlSiap()) return S.publikTerbang;
+    S.publikTerbang = Api.call('boot.publik', {}).then(function (r) {
+      S.publikTerbang = null;
+      if (!r || !r.success || S.me) return;
+      terapkanPublik(r.data || {});
+      var k = $('header.kop'); if (k) k.outerHTML = kop();
+      var f = $('footer.kaki-app'); if (f) f.outerHTML = kakiApp();
+    }).catch(function () { S.publikTerbang = null; });
+    return S.publikTerbang;
+  }
   function tanggalId(t) {
     var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(t || ''));
     return m ? Number(m[3]) + ' ' + BULAN[Number(m[2]) - 1] + ' ' + m[1] : (t || '—');
@@ -90,13 +162,55 @@
   /* ---------------- kerangka ---------------- */
   function kop() {
     return '<header class="kop"><div class="kop-in">' +
-      '<div class="penanda" aria-hidden="true"><b>N</b></div>' +
+      /* Logo A "N Titik Rekam": emas transparan, hanya di atas hijau tua. */
+      '<img class="kop-logo" src="./icons/logo-header.svg" alt="">' +
       '<div class="kop-teks"><div class="sistem">' + esc(atur('NAMA_INSTANSI', 'Sistem Pencatatan Rapat')) + '</div>' +
       '<div class="nama">' + esc(namaApp()) + '</div>' +
-      '<div class="kepanjangan">Transkrip langsung · draf AI ditinjau manusia · register notulen</div></div>' +
+      '<div class="kepanjangan">' + esc(atur('TAGLINE_HEADER', TAGLINE_BAWAAN)) + '</div></div>' +
       (S.me ? '<div class="kop-kanan"><div class="kop-pengguna"><b>' + esc(S.me.Nama_Lengkap) + '</b>' +
         '<small>' + esc(S.me.Role) + ' · ' + esc(S.me.Username) + '</small></div></div>' : '') +
       '</div></header>';
+  }
+  /* Footer resmi dari Pengaturan. Field kosong disembunyikan total —
+     kontak tidak pernah dikarang di kode. Alur normal (bukan fixed),
+     jadi tidak menutup layar operasional maupun nav bawah HP. */
+  function kakiApp() {
+    var deskripsi = atur('FOOTER_DESKRIPSI').trim();
+    var alamat = atur('FOOTER_ALAMAT').trim();
+    var telepon = atur('FOOTER_TELEPON').trim();
+    var email = atur('FOOTER_EMAIL').trim();
+    var hakCipta = atur('FOOTER_HAK_CIPTA').trim();
+    var tautan = daftarTautan(S.pengaturan.FOOTER_TAUTAN_JSON);
+    var baris = function (v) { return esc(v).replace(/\n/g, '<br>'); };
+    var telHref = telepon.replace(/[^\d+]/g, '');
+    var kolom = [];
+    if (deskripsi) {
+      kolom.push('<div class="kaki-kolom kaki-merek"><b>' +
+        esc(atur('NAMA_INSTANSI') || namaApp()) + '</b><p>' + baris(deskripsi) + '</p></div>');
+    }
+    if (alamat || telepon || email) {
+      kolom.push('<div class="kaki-kolom"><h2>Hubungi Kami</h2>' +
+        (alamat ? '<p>' + baris(alamat) + '</p>' : '') +
+        (telepon ? '<p>Telepon: ' + (/\d/.test(telHref)
+          ? '<a href="tel:' + esc(telHref) + '">' + esc(telepon) + '</a>' : esc(telepon)) + '</p>' : '') +
+        (email ? '<p>Email: ' + (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
+          ? '<a href="mailto:' + esc(email) + '">' + esc(email) + '</a>' : esc(email)) + '</p>' : '') +
+        '</div>');
+    }
+    if (tautan.length) {
+      kolom.push('<nav class="kaki-kolom" aria-label="Tautan penting"><h2>Tautan Penting</h2><ul>' +
+        tautan.map(function (t) {
+          return '<li><a href="' + esc(t.url) + '" target="_blank" rel="noopener noreferrer">' +
+            esc(t.label) + '</a></li>';
+        }).join('') + '</ul></nav>');
+    }
+    return '<footer class="kaki-app">' +
+      (kolom.length ? '<div class="kaki-atas">' + kolom.join('') + '</div>' : '') +
+      '<div class="kaki-bawah">' +
+      (hakCipta ? '<span>' + esc(hakCipta) + '</span>' : '') +
+      '<span>' + esc(namaApp()) + ' v' + VERSI + '</span>' +
+      (S.versi ? '<span>Backend ' + esc(S.versi) + '</span>' : '') +
+      '<span>Hasil AI selalu draf dan ditinjau manusia.</span></div></footer>';
   }
   function menu() {
     var m = [['dashboard', 'Papan Kendali', 'Kendali'], ['register', 'Register Notulen', 'Register'],
@@ -116,10 +230,7 @@
       menu().map(function (x) {
         return '<button data-nav="' + x[0] + '" class="' + (aktif === x[0] ? 'aktif' : '') + '">' + esc(x[2]) + '</button>';
       }).join('') + '</nav>' : '';
-    $('#app').innerHTML = kop() + nav + '<main class="isi">' + isi +
-      '<footer class="kaki-app"><span>' + esc(namaApp()) + ' v' + VERSI + '</span>' +
-      (S.versi ? '<span>Backend ' + esc(S.versi) + '</span>' : '') +
-      '<span>Hasil AI selalu draf dan ditinjau manusia.</span></footer></main>' + bawah;
+    $('#app').innerHTML = kop() + nav + '<main class="isi">' + isi + kakiApp() + '</main>' + bawah;
     $$('[data-nav]').forEach(function (b) { b.onclick = function () { pergi(b.dataset.nav); }; });
   }
   function kepala(remah, judul, sub, kanan) {
@@ -179,11 +290,19 @@
           });
       });
     };
+    /* Pengunjung baru tetap melihat nama instansi/kop/footer dari server;
+       gagal pun login di atas sudah tampil dan tidak terhalangi. */
+    segarkanPublik();
   }
   function terapkanBoot(d) {
-    S.me = d.me; S.pengaturan = d.pengaturan || {}; S.pengguna = d.pengguna || [];
+    S.me = d.me;
+    /* Kunci publik yang absen dari boot tidak menghapus tampilan yang
+       sudah diketahui; nilai yang dikirim server (termasuk kosong) menang. */
+    S.pengaturan = Object.assign({}, saringPublik(S.pengaturan), d.pengaturan || {});
+    S.pengguna = d.pengguna || [];
     S.versi = d.versi || '';
     document.title = namaApp();
+    simpanCachePublik();
     if (d.dashboard) Data.isi('dashboard', {}, { success: true, data: d.dashboard, message: '' });
   }
   function akhiriSesi(pesan) {
@@ -1306,6 +1425,7 @@
   }
   function gambarAdmin() {
     var tab = [['pengguna', 'Pengguna'], ['pengaturan', 'Pengaturan'], ['ai', 'Penyedia AI'],
+               ['wa', 'WhatsApp'], ['crm', 'CRM & Blast'],
                ['audit', 'Audit Log'], ['terhapus', 'Rapat Terhapus']];
     kerangka('<div class="bungkus">' +
       kepala('Tata Kelola Sistem', 'Tata Kelola', 'Kata sandi, kunci AI, dan rahasia tidak pernah ditampilkan utuh di layar ini.') +
@@ -1316,6 +1436,7 @@
       b.onclick = function () { S.tabAdmin = b.dataset.tab; gambarAdmin(); };
     });
     ({ pengguna: adminPengguna, pengaturan: adminPengaturan, ai: adminAi,
+       wa: adminWa, crm: adminCrm,
        audit: adminAudit, terhapus: adminTerhapus })[S.tabAdmin]();
   }
   function adminPengguna() {
@@ -1325,7 +1446,8 @@
       '<div class="gulir-x"><table class="tabel"><thead><tr><th>No.</th><th>Pengguna</th><th>Peran</th><th>Status</th><th></th></tr></thead><tbody>' +
       daftar.map(function (u, i) {
         return '<tr><td class="no-kolom">' + (i + 1) + '</td><td><b>' + esc(u.Nama_Lengkap) + '</b>' +
-          '<div class="meta mono">' + esc(u.Username) + ' · ' + esc(u.UserID) + '</div></td>' +
+          '<div class="meta mono">' + esc(u.Username) + ' · ' + esc(u.UserID) + '</div>' +
+          (u.No_WA ? '<div class="meta">WA ' + esc(u.No_WA) + '</div>' : '') + '</td>' +
           '<td>' + esc(u.Role) + '</td><td><span class="pil ' + (benar(u.Status) ? 'hijau' : 'abu') + '">' +
           (benar(u.Status) ? 'Aktif' : 'Nonaktif') + '</span></td>' +
           '<td><div class="baris"><button class="tombol kecil" data-ubah-user="' + esc(u.UserID) + '">Ubah</button>' +
@@ -1341,6 +1463,10 @@
       '<option>Admin</option><option>Notulis</option><option selected>Peserta</option></select></div>' +
       '<div><label class="lap">Status</label><select class="isian" id="a-user-status">' +
       '<option value="TRUE">Aktif</option><option value="FALSE">Nonaktif</option></select></div></div>' +
+      '<label class="lap">No. WhatsApp <span class="samar">(opsional)</span></label>' +
+      '<input class="isian" id="a-user-wa" type="tel" inputmode="tel" autocomplete="off" placeholder="081234567890">' +
+      '<p class="bantuan">Format 08… atau +62…, dinormalkan server menjadi 08…. Kosongkan agar pengguna ini ' +
+      'tidak menerima notifikasi WA transaksional. Nomor hanya tampil di register Admin ini.</p>' +
       '<label class="lap">Kata sandi <span class="samar">(min. 8 karakter; pengguna baru, kosongkan saat mengubah)</span></label>' +
       '<input class="isian" id="a-user-sandi" type="password" autocomplete="new-password">' +
       '<div class="baris jarak"><button class="tombol utama" id="a-user-simpan">Simpan pengguna</button>' +
@@ -1355,6 +1481,7 @@
         $('#a-user-id').value = u.UserID; $('#a-user-nama').value = u.Nama_Lengkap;
         $('#a-user-username').value = u.Username; $('#a-user-role').value = u.Role;
         $('#a-user-status').value = benar(u.Status) ? 'TRUE' : 'FALSE'; $('#a-user-sandi').value = '';
+        $('#a-user-wa').value = u.No_WA || '';
         $('#a-user-judul').textContent = 'Ubah ' + u.Nama_Lengkap;
       };
     });
@@ -1387,7 +1514,8 @@
     $('#a-form-user').onsubmit = function (e) {
       e.preventDefault();
       var d = { Username: $('#a-user-username').value.trim(), Nama_Lengkap: $('#a-user-nama').value.trim(),
-                Role: $('#a-user-role').value, Status: $('#a-user-status').value };
+                Role: $('#a-user-role').value, Status: $('#a-user-status').value,
+                No_WA: $('#a-user-wa').value.trim() };
       if ($('#a-user-id').value) d.UserID = $('#a-user-id').value;
       if ($('#a-user-sandi').value) d.password = $('#a-user-sandi').value;
       sibuk($('#a-user-simpan'), function () {
@@ -1401,15 +1529,44 @@
   function adminPengaturan() {
     var p = S.admin.pengaturan;
     function lap(kunci, label, ket, jenis) {
+      var tipe = { angka: ' type="number" min="0"', email: ' type="email"',
+                   tel: ' type="tel"', url: ' type="url" inputmode="url"' }[jenis] || '';
       return '<label class="lap">' + esc(label) + '</label>' +
         (jenis === 'area' ? '<textarea class="isian kecil" data-atur="' + kunci + '">' + esc(p[kunci] || '') + '</textarea>'
-          : '<input class="isian" data-atur="' + kunci + '" value="' + esc(p[kunci] || '') + '"' +
-            (jenis === 'angka' ? ' type="number" min="0"' : '') + '>') +
+          : '<input class="isian" data-atur="' + kunci + '" value="' + esc(p[kunci] || '') + '"' + tipe + '>') +
         (ket ? '<p class="bantuan">' + esc(ket) + '</p>' : '');
     }
     $('#a-isi').innerHTML = '<section class="kartu"><div class="kepala-kartu"><h2>Pengaturan Aplikasi</h2></div><div class="badan">' +
-      '<form id="a-form-atur"><div class="grid2"><div>' +
-      lap('NAMA_APLIKASI', 'Nama aplikasi') + lap('NAMA_INSTANSI', 'Nama instansi', 'Kosongkan bila belum diputuskan; kode tidak mengarang nama.') +
+      '<form id="a-form-atur">' +
+
+      '<h3 class="judul-bagian"><span class="romawi">I.</span>Identitas dan Kop</h3>' +
+      '<div class="grid2"><div>' +
+      lap('NAMA_APLIKASI', 'Nama aplikasi') +
+      lap('TAGLINE_HEADER', 'Tagline kop', 'Kosong = tagline bawaan: ' + TAGLINE_BAWAAN) +
+      '</div><div>' +
+      lap('NAMA_INSTANSI', 'Nama instansi', 'Kosongkan bila belum diputuskan; kode tidak mengarang nama.') +
+      lap('APP_URL', 'Alamat aplikasi (APP_URL)',
+        'Alamat publik aplikasi ini, dipakai variabel {link} pada pesan WhatsApp. Hanya http/https.', 'url') +
+      '</div></div>' +
+
+      '<h3 class="judul-bagian jarak"><span class="romawi">II.</span>Footer</h3>' +
+      '<p class="bantuan">Field yang dikosongkan tidak tampil sama sekali di footer. Isi hanya kontak resmi yang sudah dipastikan.</p>' +
+      '<div class="grid2"><div>' +
+      lap('FOOTER_DESKRIPSI', 'Deskripsi singkat', '', 'area') +
+      lap('FOOTER_TELEPON', 'Telepon', '', 'tel') +
+      '</div><div>' +
+      lap('FOOTER_ALAMAT', 'Alamat', '', 'area') +
+      lap('FOOTER_EMAIL', 'Email', '', 'email') +
+      '</div></div>' +
+      lap('FOOTER_HAK_CIPTA', 'Hak cipta', 'Contoh isian: © 2026 Nama Instansi. Kosong = tidak tampil.') +
+      '<label class="lap">Tautan penting <span class="samar" id="a-tautan-jumlah"></span></label>' +
+      '<div id="a-tautan" class="tumpuk-kecil"></div>' +
+      '<p class="bantuan" id="a-tautan-kosong">Belum ada tautan penting.</p>' +
+      '<button type="button" class="tombol kecil jarak-kecil" id="a-tautan-tambah">+ Tambah tautan</button>' +
+      '<p class="bantuan">Maksimal 8 tautan, alamat hanya http/https. Tautan dibuka di tab baru.</p>' +
+
+      '<h3 class="judul-bagian jarak"><span class="romawi">III.</span>Kebijakan Rapat</h3>' +
+      '<div class="grid2"><div>' +
       '<label class="lap">Bahasa bawaan</label><select class="isian" data-atur="BAHASA_DEFAULT">' +
       '<option value="id-ID"' + (p.BAHASA_DEFAULT !== 'en-US' ? ' selected' : '') + '>Bahasa Indonesia (id-ID)</option>' +
       '<option value="en-US"' + (p.BAHASA_DEFAULT === 'en-US' ? ' selected' : '') + '>English (en-US)</option></select>' +
@@ -1423,23 +1580,607 @@
       lap('TEKS_IZIN_REKAM', 'Teks izin perekaman',
         'Harus menyebut suara ke layanan browser, teks ke penyedia AI, dan audio lokal dengan bahasa yang dipahami peserta.', 'area') +
       '<button class="tombol utama jarak" id="a-atur-simpan">Simpan pengaturan</button>' +
-      '<p class="bantuan">Tidak ada kunci API atau rahasia di pengaturan ini; kunci AI hanya di Script Properties.</p>' +
+      '<p class="bantuan">Tidak ada kunci API atau rahasia di pengaturan ini; kunci AI dan token WhatsApp hanya di Script Properties.</p>' +
       '</form></div></section>';
+
+    function segarkanTautan() {
+      var n = $$('.tautan-baris').length;
+      $('#a-tautan-tambah').disabled = n >= 8;
+      $('#a-tautan-jumlah').textContent = '(' + n + ' dari 8)';
+      $('#a-tautan-kosong').hidden = !!n;
+    }
+    function tambahBarisTautan(t) {
+      if ($$('.tautan-baris').length >= 8) return;
+      var d = document.createElement('div');
+      d.className = 'tautan-baris';
+      d.innerHTML = '<input class="isian" data-tautan-label placeholder="Label, mis. Situs Resmi" value="' + esc((t || {}).label || '') + '">' +
+        '<input class="isian" data-tautan-url type="url" inputmode="url" placeholder="https://…" value="' + esc((t || {}).url || '') + '">' +
+        '<button type="button" class="tombol kecil bahaya" data-hapus-tautan>Hapus</button>';
+      $('#a-tautan').appendChild(d);
+      $('[data-hapus-tautan]', d).onclick = function () { d.remove(); segarkanTautan(); };
+      segarkanTautan();
+    }
+    daftarTautan(p.FOOTER_TAUTAN_JSON).forEach(tambahBarisTautan);
+    segarkanTautan();
+    $('#a-tautan-tambah').onclick = function () { tambahBarisTautan(null); };
+
     $('#a-form-atur').onsubmit = function (e) {
       e.preventDefault();
       var d = {};
       $$('[data-atur]').forEach(function (f) { d[f.dataset.atur] = f.value.trim(); });
+      var tautan = $$('.tautan-baris').map(function (b) {
+        return { label: $('[data-tautan-label]', b).value.trim(), url: $('[data-tautan-url]', b).value.trim() };
+      }).filter(function (t) { return t.label || t.url; });
+      if (tautan.length > 8 || tautan.some(function (t) { return !t.label || !urlAman(t.url); })) {
+        toast('Tautan penting: label wajib diisi dan alamat hanya http/https (maksimal 8).'); return;
+      }
+      if (d.APP_URL && !urlAman(d.APP_URL)) { toast('Alamat aplikasi hanya http/https.'); return; }
+      if (d.FOOTER_EMAIL && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(d.FOOTER_EMAIL)) {
+        toast('Email footer tidak valid.'); return;
+      }
+      d.FOOTER_TAUTAN_JSON = JSON.stringify(tautan);
       sibuk($('#a-atur-simpan'), function () {
         return Api.call('pengaturan.simpan', { pengaturan: d }).then(function (x) {
-          if (x.success) {
-            S.admin.pengaturan = x.data.pengaturan || d;
-            S.pengaturan = Object.assign({}, S.pengaturan, S.admin.pengaturan);
-            Data.lupakan('pengaturan.list', 'dashboard');
-            document.title = namaApp(); toast('Pengaturan tersimpan.'); gambarAdmin();
-          } else galat(x);
+          if (!x.success) { galat(x); return; }
+          if (!x.data || !x.data.pengaturan) {
+            toast('Server tidak mengembalikan pengaturan terbaca ulang; layar tidak diubah. Muat ulang untuk memeriksa.'); return;
+          }
+          /* Gambar ulang dari respons terbaca ulang server, bukan isian
+             formulir — supaya tidak ada sukses semu. */
+          S.admin.pengaturan = x.data.pengaturan;
+          S.pengaturan = Object.assign({}, S.pengaturan, S.admin.pengaturan);
+          Data.lupakan('pengaturan.list', 'dashboard');
+          document.title = namaApp(); simpanCachePublik();
+          toast('Pengaturan tersimpan dan terbaca ulang dari server.'); gambarAdmin();
         });
       });
     };
+  }
+  /* ---------------- WhatsApp (Admin) ---------------- */
+  function pilAntrean(s) {
+    var k = s === 'Terkirim' ? 'hijau' : s === 'Gagal' ? 'merah' : s === 'Batal' ? 'abu' : '';
+    return '<span class="pil ' + k + '">' + esc(s || 'Antri') + '</span>';
+  }
+  function kebijakanWa() {
+    return '<div class="pesan"><b>Kebijakan pengiriman.</b> Opt-out CRM hanya mengeluarkan kontak dari ' +
+      'blast/broadcast. Notifikasi transaksional ke pengguna berhenti bila No. WA pengguna dikosongkan, ' +
+      'saklar global mati, atau event-nya mati. Isi transkrip, ringkasan, keputusan, dan deskripsi tugas ' +
+      '<b>tidak pernah dikirim</b> lewat WhatsApp — pesan hanya memuat judul, tanggal/tenggat, dan tautan aplikasi.</div>';
+  }
+  function adminWa() {
+    if (!S.admin.wa) {
+      $('#a-isi').innerHTML = '<div class="memuat">Memuat pengaturan WhatsApp…</div>';
+      Promise.all([Api.call('wa.pengaturan', {}), Api.call('wa.antrean', {})]).then(function (x) {
+        if (!x[0].success) {
+          if (S.tabAdmin === 'wa' && $('#a-isi')) {
+            $('#a-isi').innerHTML = '<div class="pesan bahaya">' + esc(x[0].message || 'Pengaturan WhatsApp gagal dimuat.') +
+              '</div><p class="jarak-kecil"><button class="tombol kecil" id="w-ulang">Coba lagi</button></p>';
+            $('#w-ulang').onclick = adminWa;
+          }
+          return;
+        }
+        S.admin.wa = x[0].data || {};
+        S.admin.antrean = x[1].success ? (x[1].data.antrean || []) : [];
+        S.admin.antreanStatus = '';
+        if (S.tabAdmin === 'wa' && $('#a-isi')) gambarWa();
+      });
+      return;
+    }
+    gambarWa();
+  }
+  function gambarStatusWa() {
+    var w = S.admin.wa, el = $('#w-status'); if (!el) return;
+    el.innerHTML =
+      '<div class="baris"><span class="pil ' + (benar(w.aktif) ? 'hijau' : 'abu') + '">' +
+      (benar(w.aktif) ? 'Notifikasi WA aktif' : 'Notifikasi WA mati') + '</span>' +
+      '<span class="pil ' + (w.tokenAda ? 'hijau' : '') + '">' +
+      (w.tokenAda ? 'Token Fonnte tersimpan' : 'Token Fonnte belum ada') + '</span>' +
+      (w.tokenAda && w.tokenSamar ? '<span class="mono kecil-teks" id="w-token-samar">' + esc(w.tokenSamar) + '</span>' : '') + '</div>' +
+      '<p class="bantuan">Saklar global bawaan <b>mati</b>; tidak ada pesan yang terkirim sebelum Admin ' +
+      'mengisikan token dan mengaktifkannya sendiri. Token hanya disimpan server di Script Properties, ' +
+      'tidak pernah ditampilkan utuh atau disimpan di browser ini.</p>' +
+      '<p class="bantuan">Alamat aplikasi untuk {link}: ' +
+      (w.appUrl ? '<span class="mono">' + esc(w.appUrl) + '</span>'
+        : '<b>belum diisi</b> — isi APP_URL di tab Pengaturan agar tautan pesan tidak kosong.') + '</p>' +
+      '<label class="lap">Token Fonnte baru</label>' +
+      '<div class="baris"><input class="isian tumbuh" id="w-token" type="password" autocomplete="off" ' +
+      'placeholder="' + (w.tokenAda ? 'Isi hanya bila mengganti token' : 'Tempel token Fonnte') + '">' +
+      '<button class="tombol utama" id="w-token-simpan">Simpan token</button>' +
+      (w.tokenAda ? '<button class="tombol bahaya" id="w-token-hapus">Hapus token</button>' : '') + '</div>';
+    $('#w-token-simpan').onclick = function () {
+      var nilai = $('#w-token').value.trim();
+      $('#w-token').value = '';
+      if (!nilai) { toast('Token kosong tidak disimpan.'); return; }
+      sibuk(this, function () {
+        return Api.call('wa.token', { nilai: nilai }).then(function (x) {
+          nilai = '';
+          if (!x.success) { galat(x); return; }
+          S.admin.wa.tokenAda = !!(x.data || {}).tokenAda;
+          S.admin.wa.tokenSamar = (x.data || {}).tokenSamar || '';
+          toast('Token tersimpan di server.'); gambarStatusWa();
+        });
+      });
+    };
+    var hapus = $('#w-token-hapus');
+    if (hapus) hapus.onclick = function () {
+      konfirmasi('<p>Hapus token Fonnte dari server? Semua pengiriman WhatsApp berhenti sampai token baru diisi.</p>',
+        { bahaya: true, ok: 'Hapus token' }).then(function (ya) {
+          if (!ya) return;
+          Api.call('wa.token', { nilai: '__HAPUS__' }).then(function (x) {
+            if (!x.success) { galat(x); return; }
+            S.admin.wa.tokenAda = !!(x.data || {}).tokenAda;
+            S.admin.wa.tokenSamar = (x.data || {}).tokenSamar || '';
+            toast('Token dihapus.'); gambarStatusWa();
+          });
+        });
+    };
+  }
+  function gambarAntrean() {
+    var el = $('#w-antrean'); if (!el) return;
+    var daftar = S.admin.antrean || [];
+    el.innerHTML = daftar.length
+      ? '<div class="gulir-x"><table class="tabel"><thead><tr><th>Dibuat</th><th>Penerima</th><th>Event</th>' +
+        '<th>Pesan</th><th>Status</th><th>Percobaan</th></tr></thead><tbody>' +
+        daftar.map(function (a) {
+          var pesan = String(a.Pesan || '');
+          return '<tr><td class="mono kecil-teks">' + esc(a.DibuatPada || '') + '</td>' +
+            '<td><b>' + esc(a.NamaPenerima || '—') + '</b><div class="meta mono">' + esc(a.Tujuan || '') + '</div></td>' +
+            '<td class="mono kecil-teks">' + esc(a.Event || a.BlastID || '') + '</td>' +
+            '<td class="kecil-teks">' + esc(pesan.length > 140 ? pesan.slice(0, 140) + '…' : pesan) +
+            (a.Respon ? '<div class="meta">' + esc(String(a.Respon).slice(0, 140)) + '</div>' : '') + '</td>' +
+            '<td>' + pilAntrean(a.Status) + '</td><td>' + esc(a.Percobaan == null ? 0 : a.Percobaan) + '</td></tr>';
+        }).join('') + '</tbody></table></div>'
+      : '<div class="kosong">Antrean kosong untuk saringan ini.</div>';
+  }
+  function muatAntrean() {
+    var d = S.admin.antreanStatus ? { status: S.admin.antreanStatus } : {};
+    return Api.call('wa.antrean', d).then(function (x) {
+      if (x.success) { S.admin.antrean = x.data.antrean || []; gambarAntrean(); } else galat(x);
+    });
+  }
+  function gambarWa() {
+    var w = S.admin.wa;
+    $('#a-isi').innerHTML = '<div class="tumpuk">' + kebijakanWa() +
+      '<section class="kartu"><div class="kepala-kartu"><h2><span class="nomor-bagian">Bagian I</span>Status dan Token Fonnte</h2></div>' +
+      '<div class="badan" id="w-status"></div></section>' +
+
+      '<section class="kartu"><div class="kepala-kartu"><h2><span class="nomor-bagian">Bagian II</span>Saklar Global dan Matriks Kejadian</h2></div>' +
+      '<div class="badan">' +
+      '<label class="saklar-baris"><input type="checkbox" id="w-aktif"' + (benar(w.aktif) ? ' checked' : '') + '>' +
+      '<span><b>Aktifkan notifikasi WhatsApp</b><small>Bawaan mati. Selama mati, tidak ada notifikasi ' +
+      'transaksional yang diantrekan; pesan uji eksplisit di bawah tetap dapat dikirim bila token ada.</small></span></label>' +
+      '<div class="tumpuk jarak">' + (w.events || []).map(function (e) {
+        return '<div class="event-wa" data-event="' + esc(e.key) + '">' +
+          '<div class="baris"><b class="tumbuh">' + esc(e.label || e.key) +
+          ' <span class="mono kecil-teks samar">' + esc(e.key) + '</span></b>' +
+          '<label class="terima"><input type="checkbox" data-event-aktif' + (e.aktif ? ' checked' : '') + '> Aktif</label></div>' +
+          '<label class="lap">Template pesan</label>' +
+          '<textarea class="isian kecil" data-event-pesan>' + esc(e.pesan || '') + '</textarea>' +
+          '<p class="bantuan">Variabel: ' + (e.vars || []).map(function (v) {
+            var s = String(v); return '<span class="kode">' + esc(s.charAt(0) === '{' ? s : '{' + s + '}') + '</span>';
+          }).join(' ') + '</p></div>';
+      }).join('') + '</div>' +
+      '<button class="tombol utama jarak" id="w-simpan">Simpan saklar dan matriks</button>' +
+      '<p class="bantuan">Sesudah disimpan, layar digambar ulang dari pengaturan terbaca ulang server.</p>' +
+      '</div></section>' +
+
+      '<section class="kartu"><div class="kepala-kartu"><h2><span class="nomor-bagian">Bagian III</span>Uji Kirim</h2></div>' +
+      '<div class="badan"><p class="kecil-teks samar">Mengirim satu pesan uji ke nomor yang Anda ketik sendiri di sini. ' +
+      'Boleh walau saklar global mati, tetapi token wajib ada.</p>' +
+      '<label class="lap">Nomor tujuan uji</label>' +
+      '<div class="baris"><input class="isian tumbuh" id="w-uji-nomor" type="tel" inputmode="tel" autocomplete="off" placeholder="081234567890">' +
+      '<button class="tombol" id="w-uji">Kirim pesan uji</button></div></div></section>' +
+
+      '<section class="kartu"><div class="kepala-kartu"><h2><span class="nomor-bagian">Bagian IV</span>Antrean Notifikasi Terakhir</h2></div>' +
+      '<div class="badan"><div class="baris"><select class="isian" id="w-antrean-status" style="width:auto" aria-label="Status antrean">' +
+      ['', 'Antri', 'Terkirim', 'Gagal', 'Batal'].map(function (s) {
+        return '<option value="' + s + '"' + (S.admin.antreanStatus === s ? ' selected' : '') + '>' +
+          (s || 'Semua status') + '</option>';
+      }).join('') + '</select><button class="tombol kecil" id="w-antrean-muat">Muat ulang</button></div></div>' +
+      '<div id="w-antrean"></div></section></div>';
+    gambarStatusWa();
+    gambarAntrean();
+    $('#w-simpan').onclick = function () {
+      var events = $$('[data-event]').map(function (b) {
+        return { key: b.dataset.event, aktif: $('[data-event-aktif]', b).checked,
+                 pesan: $('[data-event-pesan]', b).value.trim() };
+      });
+      if (events.some(function (e) { return e.aktif && !e.pesan; })) {
+        toast('Template event yang aktif tidak boleh kosong.'); return;
+      }
+      sibuk(this, function () {
+        return Api.call('wa.simpanPengaturan',
+          { aktif: $('#w-aktif').checked ? 'TRUE' : 'FALSE', events: events }).then(function (x) {
+            if (!x.success) { galat(x); return; }
+            if (!x.data || !x.data.events) {
+              toast('Server tidak mengembalikan pengaturan WA terbaca ulang; layar tidak diubah.'); return;
+            }
+            S.admin.wa = x.data;
+            toast('Pengaturan WhatsApp tersimpan dan terbaca ulang dari server.'); gambarWa();
+          });
+      });
+    };
+    $('#w-uji').onclick = function () {
+      var nomor = $('#w-uji-nomor').value.trim(), tombol = this;
+      if (!nomor) { toast('Ketik nomor tujuan uji dulu.'); return; }
+      konfirmasi('<p>Kirim <b>satu pesan uji</b> WhatsApp ke <b>' + esc(nomor) + '</b> sekarang?</p>',
+        { judul: 'Uji kirim WhatsApp', ok: 'Ya, kirim uji' }).then(function (ya) {
+          if (!ya) return;
+          sibuk(tombol, function () {
+            return Api.call('wa.uji', { nomor: nomor }).then(function (x) {
+              if (x.success) { toast('Pesan uji dikirim ke ' + nomor + '.'); return muatAntrean(); }
+              galat(x);
+            });
+          });
+        });
+    };
+    $('#w-antrean-status').onchange = function () { S.admin.antreanStatus = this.value; muatAntrean(); };
+    $('#w-antrean-muat').onclick = function () { sibuk(this, muatAntrean); };
+  }
+
+  /* ---------------- CRM & blast (Admin) ---------------- */
+  function normalSegmen(a) {
+    return (a || []).map(function (s) {
+      return String(typeof s === 'string' ? s : (s && (s.Segmen || s.nama || s.label)) || '').trim();
+    }).filter(Boolean);
+  }
+  function adminCrm() {
+    if (!S.admin.crm) {
+      $('#a-isi').innerHTML = '<div class="memuat">Memuat CRM…</div>';
+      Promise.all([Api.call('crm.list', {}), Api.call('blast.list', {})]).then(function (x) {
+        var gagal = x.filter(function (r) { return !r.success; })[0];
+        if (gagal) {
+          if (S.tabAdmin === 'crm' && $('#a-isi')) {
+            $('#a-isi').innerHTML = '<div class="pesan bahaya">' + esc(gagal.message || 'CRM gagal dimuat.') +
+              '</div><p class="jarak-kecil"><button class="tombol kecil" id="crm-ulang">Coba lagi</button></p>';
+            $('#crm-ulang').onclick = adminCrm;
+          }
+          return;
+        }
+        S.admin.crm = { kontak: x[0].data.kontak || [], segmen: normalSegmen(x[0].data.segmen),
+          filter: {}, blast: x[1].data.blast || [], pratinjau: null,
+          form: { judul: '', pesan: '', segmen: '', tag: '', statusWA: '', ukuranBatch: '20', jedaDetik: '5' } };
+        if (S.tabAdmin === 'crm' && $('#a-isi')) gambarCrm();
+      });
+      return;
+    }
+    gambarCrm();
+  }
+  function gambarCrm() {
+    $('#a-isi').innerHTML = '<div class="tumpuk">' + kebijakanWa() +
+      '<div id="crm-kontak"></div><div id="crm-blast-form"></div><div id="crm-blast-daftar"></div></div>';
+    gambarKontak(); gambarBlastForm(); gambarBlastDaftar();
+  }
+  function muatKontak() {
+    var C = S.admin.crm, d = {};
+    Object.keys(C.filter).forEach(function (k) { if (C.filter[k]) d[k] = C.filter[k]; });
+    tangkapBlast();
+    return Api.call('crm.list', d).then(function (x) {
+      if (!x.success) { galat(x); return; }
+      var segmenBaru = normalSegmen(x.data.segmen);
+      var berubah = JSON.stringify(segmenBaru) !== JSON.stringify(C.segmen);
+      C.kontak = x.data.kontak || []; C.segmen = segmenBaru;
+      gambarKontak();
+      if (berubah) gambarBlastForm();
+    });
+  }
+  function opsiSegmen(terpilih, labelSemua) {
+    var daftar = S.admin.crm.segmen.slice();
+    if (terpilih && daftar.indexOf(terpilih) < 0) daftar.push(terpilih);
+    return '<option value="">' + esc(labelSemua) + '</option>' + daftar.map(function (s) {
+      return '<option value="' + esc(s) + '"' + (s === terpilih ? ' selected' : '') + '>' + esc(s) + '</option>';
+    }).join('');
+  }
+  function opsiStatusWa(terpilih) {
+    return '<option value="">Semua status WA</option>' + ['Terdaftar', 'Tidak Terdaftar'].map(function (s) {
+      return '<option' + (s === terpilih ? ' selected' : '') + '>' + s + '</option>';
+    }).join('');
+  }
+  function gambarKontak() {
+    var C = S.admin.crm, el = $('#crm-kontak'); if (!el) return;
+    var f = C.filter;
+    el.innerHTML = '<section class="kartu"><div class="kepala-kartu">' +
+      '<h2><span class="nomor-bagian">Bagian I</span>Kontak CRM</h2>' +
+      '<button class="tombol kecil" id="crm-sinkron">Sinkron pengguna</button>' +
+      '<button class="tombol kecil" id="crm-validasi">Validasi WA</button>' +
+      '<button class="tombol kecil utama" id="crm-tambah">+ Kontak manual</button></div>' +
+      '<div class="badan" style="padding-bottom:4px"><form class="saringan" id="crm-saring" style="border:0;padding:0;margin:0">' +
+      '<input class="isian cari-kotak" id="crm-cari" placeholder="Cari nama, nomor, email, tag…" value="' + esc(f.cari || '') + '">' +
+      '<select class="isian" id="crm-segmen" aria-label="Segmen">' + opsiSegmen(f.segmen || '', 'Semua segmen') + '</select>' +
+      '<select class="isian" id="crm-status" aria-label="Status WA">' + opsiStatusWa(f.statusWA || '') + '</select>' +
+      '<select class="isian" id="crm-optout" aria-label="Opt-out">' +
+      '<option value="">Opt-out: semua</option>' +
+      '<option value="YA"' + (f.optOut === 'YA' ? ' selected' : '') + '>Opt-out saja</option>' +
+      '<option value="TIDAK"' + (f.optOut === 'TIDAK' ? ' selected' : '') + '>Bukan opt-out</option></select>' +
+      '<button class="tombol utama">Saring</button>' +
+      '<button type="button" class="tombol" id="crm-bersih">Bersihkan</button></form>' +
+      '<p class="bantuan">' + C.kontak.length + ' kontak tampil. Sinkron pengguna tidak menimpa tag, catatan, dan opt-out buatan Admin. ' +
+      'Validasi WA memeriksa maksimal 50 kontak tampil dan butuh token Fonnte.</p></div>' +
+      (C.kontak.length
+        ? '<div class="gulir-x"><table class="tabel"><thead><tr><th>Kontak</th><th>No. WA</th><th>Segmen / Tag</th>' +
+          '<th>Status WA</th><th>Opt-out</th><th></th></tr></thead><tbody>' +
+          C.kontak.map(function (k) {
+            return '<tr><td><b>' + esc(k.Nama) + '</b>' +
+              (k.Email ? '<div class="meta">' + esc(k.Email) + '</div>' : '') +
+              (k.Catatan ? '<div class="meta">' + esc(k.Catatan) + '</div>' : '') + '</td>' +
+              '<td class="mono kecil-teks">' + esc(k.NoWA || '—') + '</td>' +
+              '<td>' + esc(k.Segmen || '—') + (k.Tag ? '<div class="meta">' + esc(k.Tag) + '</div>' : '') + '</td>' +
+              '<td><span class="pil ' + (k.StatusWA === 'Terdaftar' ? 'hijau' : k.StatusWA ? 'merah' : 'abu') + '">' +
+              esc(k.StatusWA || 'Belum dicek') + '</span></td>' +
+              '<td>' + (benar(k.OptOut) ? '<span class="pil merah">Opt-out</span>' : '<span class="samar">—</span>') + '</td>' +
+              '<td><div class="baris"><button class="tombol kecil" data-ubah-kontak="' + esc(k.KontakID) + '">Ubah</button>' +
+              '<button class="tombol kecil" data-interaksi="' + esc(k.KontakID) + '">Interaksi</button>' +
+              '<button class="tombol kecil bahaya" data-hapus-kontak="' + esc(k.KontakID) + '">Hapus</button></div></td></tr>';
+          }).join('') + '</tbody></table></div>'
+        : '<div class="kosong">Tidak ada kontak untuk saringan ini.</div>') + '</section>';
+    $('#crm-saring').onsubmit = function (e) {
+      e.preventDefault();
+      C.filter = { cari: $('#crm-cari').value.trim(), segmen: $('#crm-segmen').value,
+                   statusWA: $('#crm-status').value, optOut: $('#crm-optout').value };
+      muatKontak();
+    };
+    $('#crm-bersih').onclick = function () { C.filter = {}; muatKontak(); };
+    $('#crm-sinkron').onclick = function () {
+      sibuk(this, function () {
+        return Api.call('crm.sinkron', {}).then(function (x) {
+          if (!x.success) { galat(x); return; }
+          var d = x.data || {};
+          toast('Sinkron selesai: ' + (d.ditambah || 0) + ' ditambah, ' + (d.diperbarui || 0) +
+            ' diperbarui, ' + (d.dilewati || 0) + ' dilewati.');
+          return muatKontak();
+        });
+      });
+    };
+    $('#crm-validasi').onclick = function () {
+      var ids = C.kontak.slice(0, 50).map(function (k) { return k.KontakID; }), tombol = this;
+      if (!ids.length) { toast('Tidak ada kontak untuk divalidasi.'); return; }
+      konfirmasi('<p>Periksa status WhatsApp <b>' + ids.length + ' kontak</b> yang tampil lewat Fonnte? ' +
+        'Tidak ada pesan yang dikirim.</p>', { judul: 'Validasi nomor WA', ok: 'Ya, validasi' }).then(function (ya) {
+          if (!ya) return;
+          sibuk(tombol, function () {
+            return Api.call('crm.validasi', { ids: ids }).then(function (x) {
+              if (!x.success) { galat(x); return; }
+              var d = x.data || {};
+              toast('Validasi: ' + (d.diperiksa || 0) + ' diperiksa, ' + (d.terdaftar || 0) +
+                ' terdaftar, ' + (d.tidakTerdaftar || 0) + ' tidak terdaftar.');
+              return muatKontak();
+            });
+          });
+        });
+    };
+    $('#crm-tambah').onclick = function () { modalKontak(null); };
+    var cari = function (id) { return C.kontak.filter(function (k) { return k.KontakID === id; })[0]; };
+    $$('[data-ubah-kontak]').forEach(function (b) {
+      b.onclick = function () { modalKontak(cari(b.dataset.ubahKontak)); };
+    });
+    $$('[data-interaksi]').forEach(function (b) {
+      b.onclick = function () { modalInteraksi(cari(b.dataset.interaksi)); };
+    });
+    $$('[data-hapus-kontak]').forEach(function (b) {
+      b.onclick = function () {
+        var k = cari(b.dataset.hapusKontak);
+        konfirmasi('<p>Hapus kontak <b>' + esc(k.Nama) + '</b> dari CRM? Pengguna aplikasi dan riwayat rapat tidak ikut terhapus.</p>',
+          { bahaya: true, ok: 'Hapus kontak' }).then(function (ya) {
+            if (ya) Api.call('crm.hapus', { KontakID: k.KontakID }).then(function (x) {
+              if (x.success) { toast('Kontak dihapus.'); muatKontak(); } else galat(x);
+            });
+          });
+      };
+    });
+  }
+  function modalKontak(k) {
+    k = k || {};
+    var m = bukaModal('<h2>' + (k.KontakID ? 'Ubah Kontak' : 'Kontak Manual') + '</h2>' +
+      '<label class="lap">Nama *</label><input class="isian" id="m-k-nama" value="' + esc(k.Nama || '') + '">' +
+      '<label class="lap">No. WhatsApp *</label><input class="isian" id="m-k-wa" type="tel" inputmode="tel" ' +
+      'placeholder="081234567890" value="' + esc(k.NoWA || '') + '">' +
+      '<p class="bantuan">Format 08… atau +62….</p>' +
+      '<label class="lap">Email</label><input class="isian" id="m-k-email" type="email" value="' + esc(k.Email || '') + '">' +
+      '<div class="grid2"><div><label class="lap">Segmen</label>' +
+      '<input class="isian" id="m-k-segmen" value="' + esc(k.Segmen || '') + '" placeholder="mis. Pegawai"></div>' +
+      '<div><label class="lap">Tag</label><input class="isian" id="m-k-tag" value="' + esc(k.Tag || '') + '" placeholder="pisahkan koma"></div></div>' +
+      '<label class="lap">Catatan</label><textarea class="isian kecil" id="m-k-catatan">' + esc(k.Catatan || '') + '</textarea>' +
+      '<label class="centang"><input type="checkbox" id="m-k-optout"' + (benar(k.OptOut) ? ' checked' : '') + '>' +
+      '<span>Opt-out blast — kontak ini dikeluarkan dari blast/broadcast (notifikasi transaksional pengguna tidak berubah)</span></label>' +
+      '<div id="m-k-galat"></div>' +
+      '<div class="kaki-modal"><button class="tombol" data-batal>Batal</button>' +
+      '<button class="tombol utama" data-ok>Simpan kontak</button></div>');
+    $('[data-batal]', m).onclick = tutupModal;
+    $('[data-ok]', m).onclick = function () {
+      var nama = $('#m-k-nama').value.trim(), wa = $('#m-k-wa').value.trim(), email = $('#m-k-email').value.trim();
+      var galatIsi = !nama ? 'Nama wajib diisi.'
+        : !/^(\+?62|0)8\d{7,13}$/.test(wa.replace(/[\s.-]/g, '')) ? 'No. WhatsApp harus format 08… atau +62….'
+        : email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? 'Email tidak valid.' : '';
+      if (galatIsi) { $('#m-k-galat').innerHTML = '<div class="galat">' + esc(galatIsi) + '</div>'; return; }
+      var d = { Nama: nama, NoWA: wa, Email: email, Segmen: $('#m-k-segmen').value.trim(),
+                Tag: $('#m-k-tag').value.trim(), Catatan: $('#m-k-catatan').value.trim(),
+                OptOut: $('#m-k-optout').checked ? 'YA' : 'TIDAK' };
+      if (k.KontakID) d.KontakID = k.KontakID;
+      sibuk(this, function () {
+        return Api.call('crm.simpan', d).then(function (x) {
+          if (!x.success) { galat(x); return; }
+          tutupModal(); toast('Kontak tersimpan.'); return muatKontak();
+        });
+      });
+    };
+  }
+  function modalInteraksi(k) {
+    var m = bukaModal('<h2>Interaksi — ' + esc(k.Nama) + '</h2>' +
+      '<div id="m-interaksi-daftar"><div class="memuat">Memuat riwayat…</div></div>' +
+      '<label class="lap">Catatan interaksi baru</label>' +
+      '<textarea class="isian kecil" id="m-i-ringkasan" placeholder="Ringkasan singkat, tanpa isi transkrip rapat"></textarea>' +
+      '<label class="lap">Kanal</label><select class="isian" id="m-i-kanal">' +
+      '<option>WhatsApp</option><option>Telepon</option><option>Email</option><option>Tatap muka</option><option>Lainnya</option></select>' +
+      '<div class="kaki-modal"><button class="tombol" data-batal>Tutup</button>' +
+      '<button class="tombol utama" data-ok>Tambah interaksi</button></div>');
+    function muat() {
+      return Api.call('crm.interaksi', { KontakID: k.KontakID }).then(function (x) {
+        var el = $('#m-interaksi-daftar'); if (!el) return;
+        if (!x.success) { el.innerHTML = '<div class="pesan bahaya">' + esc(x.message || 'Riwayat gagal dimuat.') + '</div>'; return; }
+        var daftar = x.data.interaksi || [];
+        el.innerHTML = daftar.length ? daftar.map(function (i) {
+          return '<div class="tugas-baris"><div style="flex:1"><div class="judul-t">' + esc(i.Ringkasan || '') + '</div>' +
+            '<div class="meta">' + esc(i.Tanggal || '') + (i.Kanal ? ' · ' + esc(i.Kanal) : '') +
+            (i.Oleh ? ' · ' + esc(namaUser(i.Oleh) || i.Oleh) : '') + '</div></div></div>';
+        }).join('') : '<div class="kosong">Belum ada interaksi tercatat.</div>';
+      });
+    }
+    $('[data-batal]', m).onclick = tutupModal;
+    $('[data-ok]', m).onclick = function () {
+      var ringkasan = $('#m-i-ringkasan').value.trim();
+      if (!ringkasan) { toast('Isi ringkasan interaksi dulu.'); return; }
+      sibuk(this, function () {
+        return Api.call('crm.interaksiTambah',
+          { KontakID: k.KontakID, Ringkasan: ringkasan, Kanal: $('#m-i-kanal').value }).then(function (x) {
+            if (!x.success) { galat(x); return; }
+            $('#m-i-ringkasan').value = ''; toast('Interaksi tercatat.'); return muat();
+          });
+      });
+    };
+    muat();
+  }
+  function sasaranBlast() {
+    var f = S.admin.crm.form, s = {};
+    if (f.segmen) s.segmen = f.segmen;
+    if (f.tag.trim()) s.tag = f.tag.trim();
+    if (f.statusWA) s.statusWA = f.statusWA;
+    return s;
+  }
+  function tangkapBlast() {
+    if (!S.admin || !S.admin.crm || !$('#bl-judul')) return;
+    S.admin.crm.form = { judul: $('#bl-judul').value, pesan: $('#bl-pesan').value,
+      segmen: $('#bl-segmen').value, tag: $('#bl-tag').value, statusWA: $('#bl-status').value,
+      ukuranBatch: $('#bl-batch').value, jedaDetik: $('#bl-jeda').value };
+  }
+  function gambarPratinjau() {
+    var C = S.admin.crm, el = $('#bl-pratinjau'); if (!el) return;
+    var p = C.pratinjau;
+    el.innerHTML = p
+      ? '<div class="pesan' + (p.total ? ' ok' : '') + '"><b>Pratinjau server:</b> ' + esc(p.total) +
+        ' kontak akan menerima blast ini · ' + esc(p.optOut || 0) + ' opt-out dikecualikan · ' +
+        esc(p.tanpaNomor || 0) + ' tanpa nomor.' +
+        (p.total ? '' : ' Tidak ada penerima — ubah sasaran lalu pratinjau lagi.') + '</div>'
+      : '<p class="bantuan">Pratinjau jumlah penerima dari server wajib sebelum blast dapat dikirim. ' +
+        'Mengubah sasaran membatalkan pratinjau.</p>';
+    var kirim = $('#bl-kirim');
+    if (kirim) kirim.disabled = !(p && p.total > 0);
+  }
+  function gambarBlastForm() {
+    var C = S.admin.crm, f = C.form, el = $('#crm-blast-form'); if (!el) return;
+    el.innerHTML = '<section class="kartu"><div class="kepala-kartu">' +
+      '<h2><span class="nomor-bagian">Bagian II</span>Blast WhatsApp</h2></div><div class="badan">' +
+      '<label class="lap">Judul blast *</label><input class="isian" id="bl-judul" value="' + esc(f.judul) + '">' +
+      '<label class="lap">Pesan *</label><textarea class="isian" id="bl-pesan">' + esc(f.pesan) + '</textarea>' +
+      '<p class="bantuan">Variabel: <span class="kode">{nama}</span> <span class="kode">{instansi}</span> ' +
+      '<span class="kode">{aplikasi}</span> <span class="kode">{link}</span>. Jangan masukkan isi transkrip atau notulen.</p>' +
+      '<div class="grid2"><div><label class="lap">Segmen sasaran</label>' +
+      '<select class="isian" id="bl-segmen">' + opsiSegmen(f.segmen, 'Semua segmen') + '</select>' +
+      '<label class="lap">Status WA sasaran</label>' +
+      '<select class="isian" id="bl-status">' + opsiStatusWa(f.statusWA) + '</select></div>' +
+      '<div><label class="lap">Tag sasaran</label>' +
+      '<input class="isian" id="bl-tag" value="' + esc(f.tag) + '" placeholder="Kosong = semua tag">' +
+      '<div class="grid2"><div><label class="lap">Ukuran batch</label><select class="isian" id="bl-batch">' +
+      ['10', '20', '50'].map(function (n) {
+        return '<option value="' + n + '"' + (String(f.ukuranBatch) === n ? ' selected' : '') + '>' + n + ' pesan</option>';
+      }).join('') + '</select></div>' +
+      '<div><label class="lap">Jeda antar pesan (detik, 0–60)</label>' +
+      '<input class="isian" id="bl-jeda" type="number" min="0" max="60" value="' + esc(f.jedaDetik) + '"></div></div>' +
+      '</div></div>' +
+      '<div id="bl-pratinjau" class="jarak-kecil"></div>' +
+      '<div class="baris jarak"><button class="tombol" id="bl-cek">Pratinjau sasaran</button>' +
+      '<button class="tombol gelap" id="bl-kirim" disabled>Kirim blast</button></div>' +
+      '</div></section>';
+    gambarPratinjau();
+    ['#bl-segmen', '#bl-tag', '#bl-status'].forEach(function (id) {
+      $(id).addEventListener('input', function () {
+        tangkapBlast();
+        if (C.pratinjau && C.pratinjau.kunci !== JSON.stringify(sasaranBlast())) {
+          C.pratinjau = null; gambarPratinjau();
+        }
+      });
+      $(id).addEventListener('change', function () { $(id).dispatchEvent(new Event('input')); });
+    });
+    $('#bl-cek').onclick = function () {
+      tangkapBlast();
+      var sasaran = sasaranBlast();
+      sibuk(this, function () {
+        return Api.call('blast.pratinjau', { sasaran: sasaran }).then(function (x) {
+          if (!x.success) { galat(x); return; }
+          C.pratinjau = { total: Number(x.data.total) || 0, optOut: x.data.optOut,
+                          tanpaNomor: x.data.tanpaNomor, kunci: JSON.stringify(sasaran) };
+          gambarPratinjau();
+        });
+      });
+    };
+    $('#bl-kirim').onclick = function () {
+      tangkapBlast();
+      var tombol = this, sasaran = sasaranBlast();
+      if (!C.pratinjau || C.pratinjau.kunci !== JSON.stringify(sasaran)) {
+        C.pratinjau = null; gambarPratinjau();
+        toast('Pratinjau sasaran dari server wajib sebelum mengirim.'); return;
+      }
+      if (!C.form.judul.trim() || !C.form.pesan.trim()) { toast('Judul dan pesan blast wajib diisi.'); return; }
+      var jeda = Number(C.form.jedaDetik);
+      if (!isFinite(jeda) || jeda < 0) { toast('Jeda antar pesan tidak valid.'); return; }
+      konfirmasi('<p>Kirim blast <b>' + esc(C.form.judul.trim()) + '</b> ke <b>' + esc(C.pratinjau.total) +
+        ' kontak</b> menurut pratinjau server?</p><p class="bantuan">Batch ' + esc(C.form.ukuranBatch) +
+        ' pesan, jeda ' + esc(jeda) + ' detik. Kontak opt-out dan tanpa nomor tidak ikut. ' +
+        'Pesan yang sudah terkirim tidak dapat ditarik; sisa antrean dapat dihentikan.</p>',
+        { judul: 'Konfirmasi blast WhatsApp', ok: 'Ya, kirim ke ' + C.pratinjau.total + ' kontak' }).then(function (ya) {
+          if (!ya) return;
+          sibuk(tombol, function () {
+            return Api.call('blast.buat', { judul: C.form.judul.trim(), pesan: C.form.pesan.trim(),
+              sasaran: sasaran, ukuranBatch: Number(C.form.ukuranBatch), jedaDetik: jeda,
+              konfirmasi: true }).then(function (x) {
+                if (!x.success) { galat(x); return; }
+                C.pratinjau = null; C.form.judul = ''; C.form.pesan = '';
+                toast('Blast dibuat untuk ' + ((x.data || {}).total == null ? '?' : x.data.total) + ' kontak dan masuk antrean.');
+                gambarBlastForm();
+                return muatBlast();
+              });
+          });
+        });
+    };
+  }
+  function muatBlast() {
+    return Api.call('blast.list', {}).then(function (x) {
+      if (x.success) { S.admin.crm.blast = x.data.blast || []; gambarBlastDaftar(); } else galat(x);
+    });
+  }
+  function gambarBlastDaftar() {
+    var C = S.admin.crm, el = $('#crm-blast-daftar'); if (!el) return;
+    el.innerHTML = '<section class="kartu"><div class="kepala-kartu">' +
+      '<h2><span class="nomor-bagian">Bagian III</span>Riwayat Blast</h2>' +
+      '<button class="tombol kecil" id="bl-muat">Muat ulang</button></div>' +
+      (C.blast.length
+        ? '<div class="gulir-x"><table class="tabel"><thead><tr><th>Blast</th><th>Total</th><th>Terkirim / Gagal</th>' +
+          '<th>Batch / Jeda</th><th>Status</th><th></th></tr></thead><tbody>' +
+          C.blast.map(function (b) {
+            return '<tr><td><b>' + esc(b.Judul || b.BlastID) + '</b><div class="meta mono">' +
+              esc(b.BlastID || '') + (b.Tanggal ? ' · ' + esc(b.Tanggal) : '') + '</div></td>' +
+              '<td>' + esc(b.Total == null ? 0 : b.Total) + '</td>' +
+              '<td>' + esc(b.Terkirim == null ? 0 : b.Terkirim) + ' / ' + esc(b.Gagal == null ? 0 : b.Gagal) + '</td>' +
+              '<td>' + esc(b.UkuranBatch || '—') + ' / ' + esc(b.JedaDetik == null ? '—' : b.JedaDetik + ' dtk') + '</td>' +
+              '<td><span class="pil ' + (b.Status === 'Selesai' ? 'hijau' : b.Status === 'Dihentikan' ? 'abu' : '') + '">' +
+              esc(b.Status || 'Berjalan') + '</span></td>' +
+              '<td>' + (b.Status === 'Berjalan'
+                ? '<button class="tombol kecil bahaya" data-hentikan="' + esc(b.BlastID) + '">Hentikan</button>' : '') +
+              '</td></tr>';
+          }).join('') + '</tbody></table></div>'
+        : '<div class="kosong">Belum ada blast.</div>') + '</section>';
+    $('#bl-muat').onclick = function () { sibuk(this, muatBlast); };
+    $$('[data-hentikan]').forEach(function (b) {
+      b.onclick = function () {
+        var blast = C.blast.filter(function (x) { return x.BlastID === b.dataset.hentikan; })[0] || {};
+        konfirmasi('<p>Hentikan blast <b>' + esc(blast.Judul || b.dataset.hentikan) + '</b>? ' +
+          'Antrean yang belum terkirim dibatalkan; pesan yang sudah terkirim tidak dapat ditarik.</p>',
+          { bahaya: true, ok: 'Hentikan blast' }).then(function (ya) {
+            if (ya) Api.call('blast.hentikan', { BlastID: b.dataset.hentikan }).then(function (x) {
+              if (x.success) { toast('Blast dihentikan.'); muatBlast(); } else galat(x);
+            });
+          });
+      };
+    });
   }
   function adminAi() {
     $('#a-isi').innerHTML = '<div id="a-panel-ai"></div>' +
@@ -1611,6 +2352,7 @@
       navigator.serviceWorker.register('./sw.js').catch(function () {});
     });
   }
+  muatCachePublik();
   if (!Api.urlSiap()) layarKonfigurasi();
   else if (Api.token()) {
     Api.call('boot', {}, { langsung: true }).then(function (r) {
