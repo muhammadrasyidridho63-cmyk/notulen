@@ -11,7 +11,7 @@
    ===================================================================== */
 (function () {
   'use strict';
-  var VERSI = '1.2.0';
+  var VERSI = '1.3.0';
   var S = { me: null, pengaturan: {}, pengguna: [], versi: '', mesin: null,
             timer: null, kunciHandler: null, seq: 0, modeCari: 'kata',
             tabAdmin: 'pengguna', saring: {}, tinjau: null, admin: null,
@@ -25,6 +25,7 @@
   var TAGLINE_BAWAAN = 'Transkrip langsung · draf AI ditinjau manusia · register notulen';
   var WARNA = ['#1b4332', '#2e7d52', '#7c5800', '#3f5a68', '#6b7280', '#5b4a68', '#74532a', '#2f5d62', '#63413a'];
   var BULAN = ['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];
+  var HARI = ['Minggu','Senin','Selasa','Rabu','Kamis','Jumat','Sabtu'];
 
   function $(s, r) { return (r || document).querySelector(s); }
   function $$(s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); }
@@ -100,6 +101,27 @@
   function tanggalId(t) {
     var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(t || ''));
     return m ? Number(m[3]) + ' ' + BULAN[Number(m[2]) - 1] + ' ' + m[1] : (t || '—');
+  }
+  function hariId(t) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(t || ''));
+    if (!m) return '—';
+    var d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+    return HARI[d.getUTCDay()] || '—';
+  }
+  function bacaMetaNotula(r) {
+    var m = {};
+    try { m = JSON.parse((r && r.Meta_Notula_JSON) || '{}') || {}; } catch (e) { m = {}; }
+    return {
+      dasar: String(m.dasar || ''),
+      pukul: String(m.pukul || ''),
+      tempat: String(m.tempat || ''),
+      peserta: String(m.peserta || ''),
+      pimpinanJabatan: String(m.pimpinanJabatan || atur('NOTULA_PIMPINAN_JABATAN', '')),
+      pimpinanNama: String(m.pimpinanNama || atur('NOTULA_PIMPINAN_NAMA', '')),
+      notulisNama: String(m.notulisNama || (r && r.Dibuat_Oleh ? namaUser(r.Dibuat_Oleh) : (S.me ? S.me.Nama_Lengkap : ''))),
+      kotaTtd: String(m.kotaTtd || atur('NOTULA_KOTA', '')),
+      tanggalTtd: String(m.tanggalTtd || (r && r.Tanggal) || '')
+    };
   }
   function hariIni() {
     var d = new Date();
@@ -454,7 +476,18 @@
       '<label class="lap" for="b-agenda">Agenda</label><textarea class="isian" id="b-agenda" placeholder="Satu agenda per baris"></textarea>' +
       '<label class="lap" for="b-pembicara">Pembicara awal</label>' +
       '<textarea class="isian kecil" id="b-pembicara">Pembicara 1\nPembicara 2</textarea>' +
-      '<p class="bantuan">Satu nama per baris. Chip dapat ditambah dan diganti namanya saat rapat berjalan; pintasan tombol 1–9.</p></div>' +
+      '<p class="bantuan">Satu nama per baris. Chip dapat ditambah dan diganti namanya saat rapat berjalan; pintasan tombol 1–9.</p>' +
+      '<details class="jarak-kecil" style="border:1px solid var(--garis);border-radius:4px;padding:10px 14px;background:var(--abu-panel)">' +
+      '<summary style="cursor:pointer;font-weight:700;color:var(--hijau-tua)">Detail Notula Resmi (opsional — bisa diisi sekarang atau saat tinjau)</summary>' +
+      '<label class="lap" for="b-dasar">Dasar (SK / Surat Undangan)</label>' +
+      '<textarea class="isian kecil" id="b-dasar" placeholder="Surat Keputusan Ketua … Nomor … tanggal …"></textarea>' +
+      '<div class="grid2"><div><label class="lap" for="b-pukul">Pukul</label>' +
+      '<input class="isian" id="b-pukul" placeholder="10.00 s.d selesai"></div>' +
+      '<div><label class="lap" for="b-tempat">Tempat</label>' +
+      '<input class="isian" id="b-tempat" placeholder="Ruang Sidang …"></div></div>' +
+      '<label class="lap" for="b-peserta-teks">Peserta rapat (tampil di blok NOTULA)</label>' +
+      '<textarea class="isian kecil" id="b-peserta-teks" placeholder="1. Para Hakim&#10;2. Pejabat Struktural&#10;3. Pejabat Fungsional&#10;4. Pegawai"></textarea>' +
+      '</details></div>' +
       '<div class="bagian-form"><h2><span class="romawi">II.</span>Hak Akses Notulen</h2>' +
       '<p class="antar">Anda sebagai notulis selalu berhak. Admin dapat melihat semua rapat.</p>' +
       '<div class="pilihan">' +
@@ -527,14 +560,26 @@
       if (!pembicara.length) pembicara = ['Pembicara 1'];
       var modePilihan = ($('input[name=b-mode]:checked') || {}).value || 'Manual';
       var idKlien = Lokal.uuid();
+      var tglRapat = $('#b-tanggal').value || hariIni();
+      var metaNotula = {};
+      if ($('#b-dasar').value.trim()) metaNotula.dasar = $('#b-dasar').value.trim();
+      if ($('#b-pukul').value.trim()) metaNotula.pukul = $('#b-pukul').value.trim();
+      if ($('#b-tempat').value.trim()) metaNotula.tempat = $('#b-tempat').value.trim();
+      if ($('#b-peserta-teks').value.trim()) metaNotula.peserta = $('#b-peserta-teks').value.trim();
+      if (atur('NOTULA_PIMPINAN_JABATAN')) metaNotula.pimpinanJabatan = atur('NOTULA_PIMPINAN_JABATAN');
+      if (atur('NOTULA_PIMPINAN_NAMA')) metaNotula.pimpinanNama = atur('NOTULA_PIMPINAN_NAMA');
+      if (atur('NOTULA_KOTA')) metaNotula.kotaTtd = atur('NOTULA_KOTA');
+      if (S.me && S.me.Nama_Lengkap) metaNotula.notulisNama = S.me.Nama_Lengkap;
+      metaNotula.tanggalTtd = tglRapat;
       var rapat = {
-        ID_Klien: idKlien, Judul_Rapat: judul, Tanggal: $('#b-tanggal').value || hariIni(),
+        ID_Klien: idKlien, Judul_Rapat: judul, Tanggal: tglRapat,
         Agenda: $('#b-agenda').value.trim(), Bahasa: $('#b-bahasa').value,
         Mode_Sesi: modePilihan === 'Audio_Lokal' ? 'Audio_Lokal' : 'Online',
         Izin_Rekam: 'TRUE', Izin_Rekam_Pada: new Date().toISOString(),
         Daftar_Pembicara_JSON: JSON.stringify(pembicara),
         Akses_Peserta: $('input[name=b-akses]:checked').value === 'ALL' ? 'ALL'
-          : $$('#b-peserta input:checked').map(function (x) { return x.value; }).join(',')
+          : $$('#b-peserta input:checked').map(function (x) { return x.value; }).join(','),
+        Meta_Notula_JSON: JSON.stringify(metaNotula)
       };
       var sesi = { ID_Klien: idKlien, RapatID: '', UserID: S.me.UserID, rapat: rapat,
                    mode: rapat.Mode_Sesi, manualSaja: modePilihan === 'Manual',
@@ -957,9 +1002,20 @@
     if ($('#t-ringkasan')) {
       bacaKartuTugas();
       T._form = { ringkasan: $('#t-ringkasan').value, keputusan: $('#t-keputusan').value,
-                  judul: $('#t-judul').value, agenda: $('#t-agenda').value };
+                  judul: $('#t-judul').value, agenda: $('#t-agenda').value,
+                  dasar: $('#t-dasar') ? $('#t-dasar').value : '',
+                  pukul: $('#t-pukul') ? $('#t-pukul').value : '',
+                  tempat: $('#t-tempat') ? $('#t-tempat').value : '',
+                  peserta: $('#t-peserta-teks') ? $('#t-peserta-teks').value : '',
+                  kotaTtd: $('#t-kota-ttd') ? $('#t-kota-ttd').value : '',
+                  tanggalTtd: $('#t-tgl-ttd') ? $('#t-tgl-ttd').value : '',
+                  pimpinanJabatan: $('#t-pimpinan-jabatan') ? $('#t-pimpinan-jabatan').value : '',
+                  pimpinanNama: $('#t-pimpinan-nama') ? $('#t-pimpinan-nama').value : '',
+                  notulisNama: $('#t-notulis-nama') ? $('#t-notulis-nama').value : '' };
     }
     var F = T._form || {};
+    var meta = bacaMetaNotula(r);
+    var mVal = function (k) { return F[k] != null ? F[k] : (meta[k] || ''); };
     var pembicara = [];
     try { pembicara = JSON.parse(r.Daftar_Pembicara_JSON || '[]'); } catch (e) {}
     T.transkrip.forEach(function (s) { if (pembicara.indexOf(s.Pembicara) < 0) pembicara.push(s.Pembicara); });
@@ -989,10 +1045,19 @@
           '<textarea class="isian kecil" data-seg-teks>' + esc(s.Teks_Transkrip) + '</textarea></div>';
       }).join('') : '<div class="kosong">Belum ada segmen transkrip di server.</div>') + '</div></div></section>' +
 
-      '<section class="kartu"><div class="kepala-kartu"><h2><span class="nomor-bagian">Bagian II</span>Data dan Akses</h2></div><div class="badan">' +
-      '<label class="lap">Judul rapat</label><input class="isian" id="t-judul" value="' + esc(F.judul != null ? F.judul : r.Judul_Rapat) + '">' +
+      '<section class="kartu"><div class="kepala-kartu"><h2><span class="nomor-bagian">Bagian II</span>Data Notula & Akses</h2></div><div class="badan">' +
+      '<label class="lap">Acara / Judul rapat</label><input class="isian" id="t-judul" value="' + esc(F.judul != null ? F.judul : r.Judul_Rapat) + '">' +
+      '<label class="lap">Dasar (SK / Surat Undangan)</label><textarea class="isian kecil" id="t-dasar" placeholder="Surat Keputusan Ketua …">' + esc(mVal('dasar')) + '</textarea>' +
+      '<div class="grid2"><div><label class="lap">Pukul</label><input class="isian" id="t-pukul" placeholder="10.00 s.d selesai" value="' + esc(mVal('pukul')) + '"></div>' +
+      '<div><label class="lap">Tempat</label><input class="isian" id="t-tempat" placeholder="Ruang Sidang …" value="' + esc(mVal('tempat')) + '"></div></div>' +
+      '<label class="lap">Peserta rapat (tampil di dokumen NOTULA)</label><textarea class="isian kecil" id="t-peserta-teks" placeholder="1. Para Hakim&#10;2. Pejabat Struktural&#10;3. Pejabat Fungsional&#10;4. Pegawai">' + esc(mVal('peserta')) + '</textarea>' +
+      '<div class="grid2"><div><label class="lap">Kota pengesahan</label><input class="isian" id="t-kota-ttd" placeholder="Palembang" value="' + esc(mVal('kotaTtd')) + '"></div>' +
+      '<div><label class="lap">Tanggal pengesahan (TTD)</label><input class="isian" type="date" id="t-tgl-ttd" value="' + esc(mVal('tanggalTtd')) + '"></div></div>' +
+      '<div class="grid2"><div><label class="lap">Jabatan pimpinan (TTD kanan)</label><input class="isian" id="t-pimpinan-jabatan" placeholder="Ketua PTUN Palembang" value="' + esc(mVal('pimpinanJabatan')) + '"></div>' +
+      '<div><label class="lap">Nama pimpinan (TTD kanan)</label><input class="isian" id="t-pimpinan-nama" placeholder="Nama lengkap & gelar" value="' + esc(mVal('pimpinanNama')) + '"></div></div>' +
+      '<label class="lap">Nama notulis (TTD kiri)</label><input class="isian" id="t-notulis-nama" placeholder="Nama lengkap & gelar" value="' + esc(mVal('notulisNama')) + '">' +
       '<label class="lap">Agenda</label><textarea class="isian kecil" id="t-agenda">' + esc(F.agenda != null ? F.agenda : (r.Agenda || '')) + '</textarea>' +
-      '<label class="lap">Hak akses</label><select class="isian" id="t-akses-mode">' +
+      '<label class="lap">Hak akses di aplikasi</label><select class="isian" id="t-akses-mode">' +
       '<option value="tertentu"' + (r.Akses_Peserta !== 'ALL' ? ' selected' : '') + '>Peserta tertentu</option>' +
       '<option value="ALL"' + (r.Akses_Peserta === 'ALL' ? ' selected' : '') + '>Semua pengguna</option></select>' +
       '<div class="centang-daftar" id="t-peserta"' + (r.Akses_Peserta === 'ALL' ? ' hidden' : '') + '>' +
@@ -1000,18 +1065,19 @@
         var ada = (r.Akses_Peserta || '').split(',').indexOf(u.UserID) >= 0;
         return '<label><input type="checkbox" value="' + esc(u.UserID) + '"' + (ada ? ' checked' : '') + '><span>' + esc(u.Nama_Lengkap) + '</span></label>';
       }).join('') + '</div>' +
-      '<button class="tombol jarak" id="t-simpan-data">Simpan data dan akses</button></div></section></div>' +
+      '<button class="tombol jarak" id="t-simpan-data">Simpan data notula dan akses</button></div></section></div>' +
 
       '<div class="tumpuk"><section class="kartu"><div class="kepala-kartu"><h2><span class="nomor-bagian">Draf AI</span>Saran, bukan keputusan</h2></div>' +
       '<div class="badan"><p class="kecil-teks samar">Draf dibuat hanya saat Anda menekan tombol. Bila penyedia AI belum aktif, seluruh alur manual di bawah tetap jalan.</p>' +
       '<button class="tombol gelap jarak-kecil" id="t-buat-draf" style="width:100%">Buat Draf AI</button>' +
       '<div id="t-draf" class="jarak-kecil"></div></div></section>' +
 
-      '<section class="kartu"><div class="kepala-kartu"><h2><span class="nomor-bagian">Bagian III</span>Notulen</h2></div><div class="badan">' +
-      '<label class="lap">Ringkasan</label><textarea class="isian" id="t-ringkasan" style="min-height:150px">' + esc(F.ringkasan != null ? F.ringkasan : (r.Ringkasan || '')) + '</textarea>' +
-      '<label class="lap">Poin keputusan</label><textarea class="isian" id="t-keputusan" placeholder="Satu keputusan per baris">' + esc(F.keputusan != null ? F.keputusan : (r.Poin_Keputusan || '')) + '</textarea>' +
-      '<p class="bantuan">Hanya yang benar-benar disepakati, bukan usulan.</p>' +
-      '<button class="tombol utama jarak" id="t-simpan-notulen" style="width:100%">Simpan Ringkasan dan Keputusan</button></div></section>' +
+      '<section class="kartu"><div class="kepala-kartu"><h2><span class="nomor-bagian">Bagian III</span>Isi Notula (Jalannya Rapat)</h2></div><div class="badan">' +
+      '<label class="lap">Jalannya Rapat</label><textarea class="isian" id="t-ringkasan" style="min-height:240px" placeholder="1. PEMBUKAAN:&#10;Pimpinan rapat...&#10;&gt; Panitera ...&#10;2. PENGARAHAN ...&#10;• Poin utama&#10;- Sub-poin rincian&#10;3. PENUTUP">' + esc(F.ringkasan != null ? F.ringkasan : (r.Ringkasan || '')) + '</textarea>' +
+      '<p class="bantuan">Format otomatis di Word/PDF: awali <code>1. JUDUL</code> untuk poin utama, <code>A. SUB BAGIAN</code> untuk sub-bagian, <code>• </code> atau <code>▪ </code> untuk bullet utama, <code>- </code> untuk sub-bullet, dan <code>&gt; </code> untuk panah (➢).</p>' +
+      '<label class="lap">Poin keputusan (opsional)</label><textarea class="isian" id="t-keputusan" placeholder="Satu keputusan per baris">' + esc(F.keputusan != null ? F.keputusan : (r.Poin_Keputusan || '')) + '</textarea>' +
+      '<p class="bantuan">Hanya yang benar-benar disepakati, bukan usulan. Kosongkan jika sudah tergabung di Jalannya Rapat.</p>' +
+      '<button class="tombol utama jarak" id="t-simpan-notulen" style="width:100%">Simpan Isi Notula dan Keputusan</button></div></section>' +
 
       '<section class="kartu"><div class="kepala-kartu"><h2><span class="nomor-bagian">Bagian IV</span>Tindak Lanjut</h2>' +
       '<button class="tombol kecil" id="t-tambah-tugas">+ Manual</button></div><div class="badan">' +
@@ -1110,7 +1176,19 @@
       });
     };
     $('#t-simpan-data').onclick = function () {
+      var metaSimpan = {
+        dasar: $('#t-dasar').value.trim(),
+        pukul: $('#t-pukul').value.trim(),
+        tempat: $('#t-tempat').value.trim(),
+        peserta: $('#t-peserta-teks').value.trim(),
+        kotaTtd: $('#t-kota-ttd').value.trim(),
+        tanggalTtd: $('#t-tgl-ttd').value.trim(),
+        pimpinanJabatan: $('#t-pimpinan-jabatan').value.trim(),
+        pimpinanNama: $('#t-pimpinan-nama').value.trim(),
+        notulisNama: $('#t-notulis-nama').value.trim()
+      };
       simpanRapatUbah({ Judul_Rapat: $('#t-judul').value.trim(), Agenda: $('#t-agenda').value.trim(),
+        Meta_Notula_JSON: JSON.stringify(metaSimpan),
         Akses_Peserta: $('#t-akses-mode').value === 'ALL' ? 'ALL'
           : $$('#t-peserta input:checked').map(function (x) { return x.value; }).join(',') }, this);
     };
@@ -1279,67 +1357,193 @@
       });
   }
 
-  /* ---------------- dokumen detail & ekspor ---------------- */
-  function bangunDokumen(d, sertakanTranskrip, sorot) {
+  /* ---------------- dokumen detail & ekspor (Format Resmi NOTULA Arial) ---------------- */
+  function formatJalannyaRapat(teks) {
+    var baris = String(teks || '').replace(/\r\n/g, '\n').split('\n');
+    var out = [];
+    baris.forEach(function (raw) {
+      var l = raw.trim();
+      if (!l) return;
+      var m;
+      if ((m = /^(\d+\.)\s+(.+)$/.exec(l))) {
+        var isi = m[2];
+        var judulTebal = isi === isi.toUpperCase() || /:$/.test(isi) || isi.length <= 90;
+        out.push('<p class="nr-bab">' +
+          '<span class="nr-no">' + esc(m[1]) + '</span> ' +
+          (judulTebal ? '<b>' + esc(isi) + '</b>' : esc(isi)) + '</p>');
+      } else if ((m = /^([A-Z]\.)\s+(.+)$/.exec(l))) {
+        out.push('<p class="nr-sub"><b>' + esc(m[1]) + ' ' + esc(m[2]) + '</b></p>');
+      } else if ((m = /^(?:>|➢)\s+(.+)$/.exec(l))) {
+        out.push('<p class="nr-item nr-panah"><span class="nr-simbol">&#10146;</span> ' + esc(m[1]) + '</p>');
+      } else if ((m = /^(?:▪|■)\s+(.+)$/.exec(l))) {
+        out.push('<p class="nr-item nr-kotak-b"><span class="nr-simbol">&#9642;</span> ' + esc(m[1]) + '</p>');
+      } else if ((m = /^(?:•|\*)\s+(.+)$/.exec(l))) {
+        out.push('<p class="nr-item nr-bulat"><span class="nr-simbol">&bull;</span> ' + esc(m[1]) + '</p>');
+      } else if ((m = /^-\s+(.+)$/.exec(l))) {
+        out.push('<p class="nr-item nr-strip"><span class="nr-simbol">-</span> ' + esc(m[1]) + '</p>');
+      } else {
+        out.push('<p class="nr-para">' + esc(l) + '</p>');
+      }
+    });
+    return out.join('');
+  }
+  function bangunDokumen(d, sertakanTranskrip, sorot, opsi) {
+    opsi = opsi || {};
     var r = d.rapat;
-    var agenda = (r.Agenda || '').split('\n').map(function (x) { return x.trim(); }).filter(Boolean);
+    var meta = bacaMetaNotula(r);
     var keputusan = (r.Poin_Keputusan || '').split('\n').map(function (x) { return x.trim(); }).filter(Boolean);
-    var pembicara = [];
-    try { pembicara = JSON.parse(r.Daftar_Pembicara_JSON || '[]'); } catch (e) {}
-    return '<article class="dokumen"><div class="dokumen-kop">' +
-      '<div class="sistem">' + esc(atur('NAMA_INSTANSI', 'Sistem Pencatatan Rapat')) + '</div>' +
-      '<h2>Notulen Rapat</h2><p>' + esc(r.RapatID) + ' · ' + esc(tanggalId(r.Tanggal)) + '</p></div>' +
-      '<div class="dokumen-bagian"><h3 style="font-size:19px">' + esc(r.Judul_Rapat) + '</h3>' +
-      '<table class="tabel-meta">' +
-      '<tr><th>Tanggal</th><td>' + esc(tanggalId(r.Tanggal)) + '</td></tr>' +
-      '<tr><th>Notulis</th><td>' + esc(namaUser(r.Dibuat_Oleh)) + '</td></tr>' +
-      '<tr><th>Status</th><td>' + esc(r.Status_Rapat) + '</td></tr>' +
-      '<tr><th>Cara pencatatan</th><td>' + esc(r.Mode_Sesi === 'Audio_Lokal' ? 'Audio lokal' : 'Transkrip langsung') +
-      ' · bahasa awal ' + esc(r.Bahasa || '') + '</td></tr>' +
-      (pembicara.length ? '<tr><th>Pembicara</th><td>' + esc(pembicara.join(', ')) + '</td></tr>' : '') +
-      '<tr><th>Hak akses</th><td>' + esc(r.Akses_Peserta === 'ALL' ? 'Semua pengguna' :
-        (r.Akses_Peserta || '').split(',').filter(Boolean).map(namaUser).join(', ') || 'Notulis dan Admin') + '</td></tr>' +
-      '</table></div>' +
-      '<div class="dokumen-bagian"><h3><span class="romawi">I.</span>Agenda</h3>' +
-      (agenda.length ? '<ol class="agenda-resmi">' + agenda.map(function (a) { return '<li><span>' + esc(a) + '</span></li>'; }).join('') + '</ol>'
-        : '<p class="samar">Agenda tidak diisi.</p>') + '</div>' +
-      '<div class="dokumen-bagian"><h3><span class="romawi">II.</span>Ringkasan</h3>' +
-      (r.Ringkasan ? (r.Ringkasan.split(/\n\s*\n/).map(function (p) { return '<p style="margin-bottom:10px">' + esc(p).replace(/\n/g, '<br>') + '</p>'; }).join(''))
-        : '<p class="samar">Ringkasan belum disusun.</p>') + '</div>' +
-      '<div class="dokumen-bagian"><h3><span class="romawi">III.</span>Poin Keputusan</h3>' +
-      (keputusan.length ? '<ol class="daftar-keputusan">' + keputusan.map(function (k) { return '<li><span>' + esc(k) + '</span></li>'; }).join('') + '</ol>'
-        : '<p class="samar">Belum ada keputusan tercatat.</p>') + '</div>' +
-      '<div class="dokumen-bagian"><h3><span class="romawi">IV.</span>Tindak Lanjut</h3>' +
-      ((d.tugas || []).length ? '<div class="gulir-x"><table class="tabel"><thead><tr><th>No.</th><th>Tugas</th><th>Penanggung jawab</th><th>Tenggat</th><th>Status</th></tr></thead><tbody>' +
+    var kopBaris = atur('KOP_BARIS').split('\n').map(function (x) { return x.trim(); }).filter(Boolean);
+    if (!kopBaris.length) kopBaris = [atur('NAMA_INSTANSI', 'SISTEM PENCATATAN RAPAT').toUpperCase()];
+    var kopSub = atur('KOP_SUB').trim() || [atur('FOOTER_ALAMAT'), atur('FOOTER_EMAIL')].filter(Boolean).join(', ');
+    var logoSrc = opsi.logoSrc !== undefined ? opsi.logoSrc : atur('KOP_LOGO_DATA');
+    var pesertaTeks = meta.peserta;
+    if (!pesertaTeks) {
+      if (r.Akses_Peserta === 'ALL') pesertaTeks = 'Seluruh pengguna terdaftar';
+      else {
+        var daftarP = (r.Akses_Peserta || '').split(',').filter(Boolean).map(namaUser);
+        pesertaTeks = daftarP.length ? daftarP.map(function (n, idx) { return (idx + 1) + '. ' + n; }).join('\n') : '—';
+      }
+    }
+    var tglTtd = tanggalId(meta.tanggalTtd || r.Tanggal);
+    var barisKotaTgl = (meta.kotaTtd ? meta.kotaTtd + ', ' : '') + tglTtd;
+    var isiJalannya = r.Ringkasan ? formatJalannyaRapat(r.Ringkasan)
+      : '<p class="nr-kosong">Isi jalannya rapat belum disusun. Klik "Sunting / tinjau" untuk menyusun manual atau lewat Draf AI.</p>';
+
+    return '<article class="dokumen notula-resmi">' +
+      '<div class="notula-kop">' +
+      '<table class="notula-kop-tabel"><tr>' +
+      (logoSrc ? '<td class="notula-kop-logo"><img src="' + esc(logoSrc) + '" alt="Logo" width="76"></td>' : '') +
+      '<td class="notula-kop-teks">' +
+      kopBaris.map(function (b, idx) {
+        return '<div class="kop-baris' + (idx === kopBaris.length - 1 ? ' kop-utama' : '') + '">' + esc(b) + '</div>';
+      }).join('') +
+      (kopSub ? '<div class="kop-sub">' + esc(kopSub).replace(/\n/g, '<br>') + '</div>' : '') +
+      '</td></tr></table></div>' +
+
+      '<div class="notula-judul">NOTULA</div>' +
+
+      '<table class="notula-meta">' +
+      (meta.dasar ? '<tr><td class="nm-lbl">Dasar</td><td class="nm-sep">:</td><td class="nm-val nm-rata">' + esc(meta.dasar).replace(/\n/g, '<br>') + '</td></tr>' : '') +
+      '<tr><td class="nm-lbl">Hari</td><td class="nm-sep">:</td><td class="nm-val">' + esc(hariId(r.Tanggal)) + '</td></tr>' +
+      '<tr><td class="nm-lbl">Tanggal</td><td class="nm-sep">:</td><td class="nm-val">' + esc(tanggalId(r.Tanggal)) + '</td></tr>' +
+      '<tr><td class="nm-lbl">Pukul</td><td class="nm-sep">:</td><td class="nm-val">' + esc(meta.pukul || '—') + '</td></tr>' +
+      '<tr><td class="nm-lbl">Tempat</td><td class="nm-sep">:</td><td class="nm-val">' + esc(meta.tempat || '—') + '</td></tr>' +
+      '<tr><td class="nm-lbl">Acara</td><td class="nm-sep">:</td><td class="nm-val">' + esc(r.Judul_Rapat) + '</td></tr>' +
+      '<tr><td class="nm-lbl">Peserta Rapat</td><td class="nm-sep">:</td><td class="nm-val">' + esc(pesertaTeks).replace(/\n/g, '<br>') + '</td></tr>' +
+      '</table>' +
+
+      '<div class="notula-kotak">JALANNYA RAPAT:</div>' +
+      '<div class="notula-isi">' + isiJalannya + '</div>' +
+
+      (keputusan.length ? '<div class="notula-tambahan"><p class="nr-bab"><b>KEPUTUSAN RAPAT:</b></p><ol class="notula-ol">' +
+        keputusan.map(function (k) { return '<li>' + esc(k) + '</li>'; }).join('') + '</ol></div>' : '') +
+
+      ((d.tugas || []).length ? '<div class="notula-tambahan"><p class="nr-bab"><b>TINDAK LANJUT:</b></p>' +
+        '<table class="notula-tabel-tugas"><thead><tr><th style="width:36px">No.</th><th>Tugas</th><th>Penanggung Jawab</th><th style="width:110px">Tenggat</th><th style="width:95px">Status</th></tr></thead><tbody>' +
         d.tugas.map(function (t, i) {
-          return '<tr><td class="no-kolom">' + (i + 1) + '</td><td><b>' + esc(t.Deskripsi_Tugas) + '</b></td>' +
-            '<td>' + esc(namaUser(t.Penanggung_Jawab) || t.Penanggung_Jawab_Teks || 'Belum ditentukan') + '</td>' +
-            '<td>' + esc(t.Tenggat_Waktu ? tanggalId(t.Tenggat_Waktu) : '—') + '</td><td>' + pilTugas(t) + '</td></tr>';
-        }).join('') + '</tbody></table></div>' : '<p class="samar">Belum ada tindak lanjut.</p>') + '</div>' +
-      (sertakanTranskrip ? '<div class="dokumen-bagian"><h3>Lampiran — Transkrip</h3>' +
+          return '<tr><td style="text-align:center">' + (i + 1) + '</td><td>' + esc(t.Deskripsi_Tugas) + '</td>' +
+            '<td>' + esc(namaUser(t.Penanggung_Jawab) || t.Penanggung_Jawab_Teks || '—') + '</td>' +
+            '<td>' + esc(t.Tenggat_Waktu ? tanggalId(t.Tenggat_Waktu) : '—') + '</td><td>' + esc(t.Status_Tugas || 'Belum Mulai') + '</td></tr>';
+        }).join('') + '</tbody></table></div>' : '') +
+
+      '<table class="notula-ttd"><tr>' +
+      '<td class="ttd-kiri"><div class="ttd-atas">&nbsp;</div><div>Notula</div><div class="ttd-ruang"></div><div>' +
+      esc(meta.notulisNama || namaUser(r.Dibuat_Oleh)) + '</div></td>' +
+      '<td class="ttd-kanan"><div class="ttd-atas">' + esc(barisKotaTgl) + '</div><div>' +
+      esc(meta.pimpinanJabatan || 'Pimpinan Rapat') + '</div><div class="ttd-ruang"></div><div>' +
+      esc(meta.pimpinanNama || '........................................') + '</div></td>' +
+      '</tr></table>' +
+
+      (sertakanTranskrip ? '<div class="notula-lampiran"><div class="notula-kotak">LAMPIRAN — TRANSKRIP RAPAT</div>' +
         ((d.transkrip || []).length ? d.transkrip.map(function (s, i) {
           var kena = sorot && (s.TranskripID === sorot || String(s.Waktu_Detik) === sorot);
           return '<div class="segmen' + (kena ? ' sorot-segmen' : '') + '"' + (kena ? ' id="segmen-sorot"' : '') + '>' +
             '<span class="no-seg">' + (i + 1) + '</span><span class="waktu">' + jam(s.Waktu_Detik) + '</span><div>' +
             '<div class="siapa">' + esc(s.Pembicara) + '<span class="bahasa-tag">' + esc(s.Bahasa) + ' · ' + esc(s.Sumber) + '</span></div>' +
             '<p class="teks">' + esc(s.Teks_Transkrip) + '</p></div></div>';
-        }).join('') : '<p class="samar">Tidak ada segmen transkrip.</p>') + '</div>' : '') +
+        }).join('') : '<p class="nr-kosong">Tidak ada segmen transkrip.</p>') + '</div>' : '') +
       '</article>';
+  }
+  function buatWordMhtml(judul, bodyHtml, logoData) {
+    var gayaWord =
+      '@page Section1{size:21cm 29.7cm;margin:1.8cm 2cm 2cm 2.3cm;mso-header-margin:1cm;mso-footer-margin:1cm}' +
+      'div.Section1{page:Section1}' +
+      'body{font-family:Arial,Helvetica,sans-serif;font-size:11pt;color:#000000;line-height:1.45;margin:0}' +
+      '.notula-kop{border-bottom:2.25pt solid #000000;padding-bottom:6pt;margin-bottom:14pt}' +
+      '.notula-kop-tabel{width:100%;border-collapse:collapse;border:0}' +
+      '.notula-kop-tabel td{border:0;padding:0;vertical-align:middle}' +
+      '.notula-kop-logo{width:76pt;text-align:center;padding-right:8pt}' +
+      '.notula-kop-teks{text-align:center}' +
+      '.kop-baris{font-family:Arial,sans-serif;font-size:11.5pt;font-weight:bold;line-height:1.22;letter-spacing:0.2pt}' +
+      '.kop-baris.kop-utama{font-size:12pt}' +
+      '.kop-sub{font-family:Arial,sans-serif;font-size:8.5pt;line-height:1.28;margin-top:2pt}' +
+      '.notula-judul{text-align:center;font-weight:bold;font-size:12pt;margin:12pt 0 14pt}' +
+      '.notula-meta{width:100%;border-collapse:collapse;border:0;margin-bottom:14pt}' +
+      '.notula-meta td{border:0;padding:2pt 2pt;vertical-align:top;font-family:Arial,sans-serif;font-size:11pt;line-height:1.4}' +
+      '.nm-lbl{width:105pt}.nm-sep{width:12pt;text-align:center}.nm-rata{text-align:justify}' +
+      '.notula-kotak{border:1.5pt solid #000000;padding:6pt 8pt;font-weight:bold;font-size:11pt;margin:14pt 0 12pt}' +
+      '.notula-isi p{margin:3pt 0 5pt;font-family:Arial,sans-serif;font-size:11pt;line-height:1.45}' +
+      '.nr-bab{margin-top:9pt!important;margin-left:0;text-align:left}' +
+      '.nr-sub{margin-top:7pt!important;margin-left:18pt;text-align:left}' +
+      '.nr-para{margin-left:18pt;text-indent:24pt;text-align:justify}' +
+      '.nr-item{text-align:justify}' +
+      '.nr-panah{margin-left:34pt;text-indent:-14pt}' +
+      '.nr-bulat{margin-left:36pt;text-indent:-14pt}' +
+      '.nr-kotak-b{margin-left:40pt;text-indent:-14pt}' +
+      '.nr-strip{margin-left:52pt;text-indent:-12pt}' +
+      '.notula-tambahan{margin-top:12pt}' +
+      '.notula-ol{margin:4pt 0 8pt 24pt;padding-left:12pt}.notula-ol li{margin-bottom:4pt;text-align:justify}' +
+      '.notula-tabel-tugas{width:100%;border-collapse:collapse;margin-top:6pt}' +
+      '.notula-tabel-tugas th,.notula-tabel-tugas td{border:0.75pt solid #000000;padding:5pt 6pt;font-family:Arial,sans-serif;font-size:10pt;vertical-align:top}' +
+      '.notula-tabel-tugas th{background:#f0f0f0;font-weight:bold;text-align:left}' +
+      '.notula-ttd{width:100%;border-collapse:collapse;border:0;margin-top:28pt;page-break-inside:avoid}' +
+      '.notula-ttd td{border:0;vertical-align:top;text-align:center;font-family:Arial,sans-serif;font-size:11pt;line-height:1.4}' +
+      '.ttd-kiri{width:46%}.ttd-kanan{width:54%}.ttd-ruang{height:58pt}' +
+      '.notula-lampiran{page-break-before:always;margin-top:18pt}' +
+      '.segmen{border-bottom:0.5pt solid #cccccc;padding:5pt 0}.waktu{font-family:Consolas,monospace;font-size:9.5pt;font-weight:bold;margin-right:6pt}' +
+      '.siapa{font-weight:bold;font-size:10pt}.bahasa-tag{font-weight:normal;font-size:8.5pt;color:#555555;margin-left:6pt}.teks{margin:2pt 0 0}';
+
+    var mLogo = /^data:(image\/(?:png|jpeg|jpg|webp));base64,([A-Za-z0-9+/=]+)$/i.exec(String(logoData || ''));
+    var htmlDoc =
+      '<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40">' +
+      '<head><meta charset="utf-8"><title>' + esc(judul) + '</title>' +
+      '<!--[if gte mso 9]><xml><w:WordDocument><w:View>Print</w:View><w:Zoom>100</w:Zoom><w:DoNotOptimizeForBrowser/></w:WordDocument></xml><![endif]-->' +
+      '<style>' + gayaWord + '</style></head><body><div class="Section1">' + bodyHtml + '</div></body></html>';
+
+    if (!mLogo) return '\ufeff' + htmlDoc;
+    var mime = mLogo[1].toLowerCase();
+    var ext = mime.indexOf('png') >= 0 ? 'png' : mime.indexOf('webp') >= 0 ? 'webp' : 'jpg';
+    var b64Wrapped = mLogo[2].replace(/.{1,76}/g, '$&\r\n');
+    var batas = '----=_NextPart_NOTULA_001';
+    return 'MIME-Version: 1.0\r\n' +
+      'Content-Type: multipart/related; boundary="' + batas + '"\r\n\r\n' +
+      '--' + batas + '\r\n' +
+      'Content-Location: file:///C:/notula/index.html\r\n' +
+      'Content-Type: text/html; charset="utf-8"\r\n' +
+      'Content-Transfer-Encoding: 8bit\r\n\r\n' +
+      htmlDoc + '\r\n\r\n' +
+      '--' + batas + '\r\n' +
+      'Content-Location: file:///C:/notula/logo.' + ext + '\r\n' +
+      'Content-Transfer-Encoding: base64\r\n' +
+      'Content-Type: ' + mime + '\r\n\r\n' +
+      b64Wrapped + '\r\n' +
+      '--' + batas + '--\r\n';
   }
   function layarDetail(rapatId, sorot, seq) {
     return tunggu(Data.ambil('rapat.detail', { RapatID: rapatId }), 'register').then(function (r) {
       if (!masih(seq)) return;
       if (!r.success) { kerangka('<div class="bungkus"><div class="pesan bahaya">' + esc(r.message) + '</div></div>', 'register'); return; }
       var d = r.data, rapat = d.rapat;
+      var tampilTranskrip = !!sorot;
       kerangka('<div class="bungkus">' +
-        kepala('Dokumen Notulen', rapat.Judul_Rapat, '') +
+        kepala('Dokumen Notula', rapat.Judul_Rapat, '') +
         '<div class="baris" style="margin-bottom:16px">' +
         (pemilik(rapat) ? '<button class="tombol utama" id="x-sunting">Sunting / tinjau</button>' : '') +
         '<button class="tombol" id="x-cetak">Cetak / PDF</button>' +
         '<button class="tombol" id="x-word">Unduh Word (.doc)</button>' +
-        '<label class="terima"><input type="checkbox" id="x-transkrip" checked> Sertakan transkrip</label>' +
+        '<label class="terima"><input type="checkbox" id="x-transkrip"' + (tampilTranskrip ? ' checked' : '') + '> Sertakan lampiran transkrip</label>' +
         (pemilik(rapat) ? '<span style="flex:1"></span><button class="tombol bahaya" id="x-hapus">Hapus rapat</button>' : '') +
-        '</div><div id="x-dokumen">' + bangunDokumen(d, true, sorot) + '</div></div>', 'register');
+        '</div><div id="x-dokumen">' + bangunDokumen(d, tampilTranskrip, sorot) + '</div></div>', 'register');
       var sorotan = $('#segmen-sorot');
       if (sorotan) sorotan.scrollIntoView({ block: 'center' });
       var s = $('#x-sunting'); if (s) s.onclick = function () { pergi('tinjau/' + rapatId); };
@@ -1360,20 +1564,15 @@
         sibuk(this, function () {
           return Api.call('ekspor.catat', { RapatID: rapatId, format: 'Word' }).then(function (x) {
             if (!x.success) { galat(x); return; }
-            var isi = '<!doctype html><html lang="id"><head><meta charset="utf-8"><title>' +
-              esc(rapat.Judul_Rapat) + '</title><style>' +
-              'body{font-family:Calibri,Arial,sans-serif;color:#17211b;line-height:1.6;margin:2.2cm}' +
-              'h2{text-align:center;text-transform:uppercase;letter-spacing:2px;color:#012d1d}' +
-              'h3{color:#012d1d;border-bottom:2px solid #1b4332;padding-bottom:5px}' +
-              'table{border-collapse:collapse;width:100%}th,td{border:1px solid #aebfb3;padding:7px 10px;text-align:left;vertical-align:top}' +
-              '.tabel th{background:#1b4332;color:#fff}.dokumen-kop{text-align:center;border-bottom:3px double #1b4332;padding-bottom:12px}' +
-              '.segmen{border-bottom:1px solid #d3dbd5;padding:8px 0}.waktu{font-family:Consolas,monospace;color:#2d6a4f;font-weight:bold}' +
-              '.siapa{font-weight:bold;text-transform:uppercase;font-size:12px}.pil{font-size:11px}' +
-              '</style></head><body>' + bangunDokumen(d, $('#x-transkrip').checked, '') + '</body></html>';
-            var blob = new Blob(['\ufeff' + isi], { type: 'application/msword' });
+            var logoData = atur('KOP_LOGO_DATA');
+            var mLogo = /^data:(image\/(?:png|jpeg|jpg|webp));base64,/i.exec(logoData);
+            var ext = mLogo ? (mLogo[1].indexOf('png') >= 0 ? 'png' : mLogo[1].indexOf('webp') >= 0 ? 'webp' : 'jpg') : '';
+            var bodyHtml = bangunDokumen(d, $('#x-transkrip').checked, '', { logoSrc: mLogo ? 'file:///C:/notula/logo.' + ext : '' });
+            var isi = buatWordMhtml(rapat.Judul_Rapat, bodyHtml, logoData);
+            var blob = new Blob([isi], { type: 'application/msword;charset=utf-8' });
             var a = document.createElement('a');
             a.href = URL.createObjectURL(blob);
-            a.download = 'Notulen-' + rapat.RapatID + '-' +
+            a.download = 'Notula-' + rapat.RapatID + '-' +
               rapat.Judul_Rapat.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').slice(0, 60) + '.doc';
             a.click();
             setTimeout(function () { URL.revokeObjectURL(a.href); }, 4000);
@@ -1673,6 +1872,33 @@
       '</div></div>' +
       lap('TEKS_IZIN_REKAM', 'Teks izin perekaman',
         'Harus menyebut suara ke layanan browser, teks ke penyedia AI, dan audio lokal dengan bahasa yang dipahami peserta.', 'area') +
+
+      '<h3 class="judul-bagian jarak"><span class="romawi">IV.</span>Template Dokumen Resmi (NOTULA)</h3>' +
+      '<p class="bantuan">Dipakai pada tampilan dokumen, Cetak / PDF, dan Unduh Word (.doc) bergaya surat dinas (font Arial).</p>' +
+      '<label class="lap">Logo kop surat (PNG / JPG / WebP)</label>' +
+      '<div class="baris" style="align-items:center;gap:14px;flex-wrap:wrap">' +
+      '<div id="a-logo-preview" style="width:76px;height:76px;border:1px solid var(--garis);border-radius:4px;background:#fff;display:flex;align-items:center;justify-content:center;overflow:hidden;flex:none">' +
+      (p.KOP_LOGO_DATA ? '<img src="' + esc(p.KOP_LOGO_DATA) + '" alt="Logo kop" style="max-width:70px;max-height:70px;object-fit:contain">' : '<span class="samar kecil-teks">Kosong</span>') +
+      '</div>' +
+      '<div class="tumbuh" style="min-width:220px">' +
+      '<input type="file" id="a-logo-file" accept="image/png,image/jpeg,image/webp" class="isian" style="padding:8px">' +
+      '<input type="hidden" data-atur="KOP_LOGO_DATA" id="a-logo-data" value="' + esc(p.KOP_LOGO_DATA || '') + '">' +
+      '<div class="baris jarak-kecil"><span class="bantuan" id="a-logo-info" style="margin:0">' +
+      (p.KOP_LOGO_DATA ? 'Logo tersimpan (' + Math.round(p.KOP_LOGO_DATA.length / 1024) + ' KB).' : 'Otomatis diperkecil ke maks. 180×180 px agar rapi di Word/PDF & ringan di database.') +
+      '</span><button type="button" class="tombol kecil bahaya" id="a-logo-hapus"' + (p.KOP_LOGO_DATA ? '' : ' hidden') + '>Hapus logo</button></div>' +
+      '</div></div>' +
+      '<label class="lap">Baris kop surat (satu baris per tingkat instansi, huruf kapital)</label>' +
+      '<textarea class="isian" data-atur="KOP_BARIS" style="min-height:110px" placeholder="MAHKAMAH AGUNG REPUBLIK INDONESIA&#10;DIREKTORAT JENDERAL BADAN PERADILAN MILITER&#10;DAN PERADILAN TATA USAHA NEGARA&#10;PENGADILAN TINGGI TATA USAHA NEGARA PALEMBANG&#10;PENGADILAN TATA USAHA NEGARA PALEMBANG">' + esc(p.KOP_BARIS || '') + '</textarea>' +
+      '<p class="bantuan">Bila dikosongkan, kop memakai Nama Instansi di Bagian I.</p>' +
+      '<label class="lap">Alamat, situs, dan email pada kop surat</label>' +
+      '<textarea class="isian kecil" data-atur="KOP_SUB" placeholder="Jalan Jendral Ahmad Yani No. 67 Plaju Palembang, Provinsi Sumatera Selatan 30266, https://www.ptun-palembang.go.id, ptun.palembang@ptun.org">' + esc(p.KOP_SUB || '') + '</textarea>' +
+      '<div class="grid2"><div>' +
+      lap('NOTULA_KOTA', 'Kota pengesahan (tanda tangan)', 'Contoh: Palembang') +
+      lap('NOTULA_PIMPINAN_JABATAN', 'Jabatan pimpinan default', 'Contoh: Ketua PTUN Palembang') +
+      '</div><div>' +
+      lap('NOTULA_PIMPINAN_NAMA', 'Nama pimpinan default', 'Contoh: M. Usahawan, S.H., M.H.') +
+      '</div></div>' +
+
       '<button class="tombol utama jarak" id="a-atur-simpan">Simpan pengaturan</button>' +
       '<p class="bantuan">Tidak ada kunci API atau rahasia di pengaturan ini; kunci AI dan token WhatsApp hanya di Script Properties.</p>' +
       '</form></div></section>';
@@ -1697,6 +1923,66 @@
     daftarTautan(p.FOOTER_TAUTAN_JSON).forEach(tambahBarisTautan);
     segarkanTautan();
     $('#a-tautan-tambah').onclick = function () { tambahBarisTautan(null); };
+
+    function setPreviewLogo(dataUrl) {
+      $('#a-logo-data').value = dataUrl || '';
+      $('#a-logo-preview').innerHTML = dataUrl
+        ? '<img src="' + esc(dataUrl) + '" alt="Logo kop" style="max-width:70px;max-height:70px;object-fit:contain">'
+        : '<span class="samar kecil-teks">Kosong</span>';
+      $('#a-logo-hapus').hidden = !dataUrl;
+      $('#a-logo-info').textContent = dataUrl
+        ? 'Logo siap disimpan (' + Math.round(dataUrl.length / 1024) + ' KB). Klik Simpan pengaturan di bawah.'
+        : 'Logo dihapus. Klik Simpan pengaturan untuk menyimpan perubahan.';
+    }
+    function olahLogoFile(file) {
+      return new Promise(function (ok, gagal) {
+        var fr = new FileReader();
+        fr.onload = function () {
+          var img = new Image();
+          img.onload = function () {
+            function renderUkuran(maks, tipe, kualitas) {
+              var scale = Math.min(1, maks / Math.max(img.width || 1, img.height || 1));
+              var w = Math.max(1, Math.round(img.width * scale));
+              var h = Math.max(1, Math.round(img.height * scale));
+              var c = document.createElement('canvas');
+              c.width = w; c.height = h;
+              var ctx2 = c.getContext('2d');
+              if (tipe === 'image/jpeg') { ctx2.fillStyle = '#ffffff'; ctx2.fillRect(0, 0, w, h); }
+              ctx2.drawImage(img, 0, 0, w, h);
+              return c.toDataURL(tipe, kualitas);
+            }
+            var out = renderUkuran(180, 'image/png');
+            if (out.length > 42000) out = renderUkuran(140, 'image/png');
+            if (out.length > 42000) out = renderUkuran(180, 'image/jpeg', 0.85);
+            if (out.length > 42000) out = renderUkuran(140, 'image/jpeg', 0.78);
+            if (out.length > 44000) { gagal(new Error('Gambar terlalu kompleks untuk disimpan. Gunakan logo PNG/JPG sederhana.')); return; }
+            ok(out);
+          };
+          img.onerror = function () { gagal(new Error('File bukan gambar yang valid.')); };
+          img.src = fr.result;
+        };
+        fr.onerror = function () { gagal(new Error('Gagal membaca file gambar.')); };
+        fr.readAsDataURL(file);
+      });
+    }
+    $('#a-logo-file').onchange = function () {
+      var f = this.files && this.files[0];
+      if (!f) return;
+      if (!/^image\/(png|jpeg|jpg|webp)$/i.test(f.type)) {
+        toast('Hanya mendukung gambar PNG, JPG, atau WebP.');
+        this.value = '';
+        return;
+      }
+      olahLogoFile(f).then(function (dataUrl) {
+        setPreviewLogo(dataUrl);
+      }).catch(function (err) {
+        toast((err && err.message) || 'Logo gagal diproses.');
+      });
+    };
+    $('#a-logo-hapus').onclick = function () {
+      $('#a-logo-file').value = '';
+      setPreviewLogo('');
+    };
 
     $('#a-form-atur').onsubmit = function (e) {
       e.preventDefault();

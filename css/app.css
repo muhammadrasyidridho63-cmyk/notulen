@@ -408,7 +408,58 @@ label.centang input{width:18px;height:18px;accent-color:var(--hijau);flex:none;m
 .ais .ais-card,.ais .ais-info,.ais .ais-btn,.ais .ais-select,.ais .ais-input{border-radius:4px!important}
 .ais .ais-chip{border-radius:2px!important}
 #cetak{display:none}
+/* ============ format resmi NOTULA (Arial) ============ */
+.notula-resmi{font-family:Arial,Helvetica,sans-serif;color:#000;background:#fff;border:1px solid var(--garis2);padding:38px 46px 46px;max-width:860px;margin:0 auto;box-shadow:var(--bayang);line-height:1.5;font-size:14.5px}
+.notula-kop{border-bottom:2.5px solid #000;padding-bottom:10px;margin-bottom:18px}
+.notula-kop-tabel{width:100%;border-collapse:collapse;border:0}
+.notula-kop-tabel td{border:0;padding:0;vertical-align:middle}
+.notula-kop-logo{width:88px;text-align:center;padding-right:10px}
+.notula-kop-logo img{max-width:78px;max-height:78px;object-fit:contain;display:block;margin:0 auto}
+.notula-kop-teks{text-align:center}
+.kop-baris{font-size:15px;font-weight:700;line-height:1.25;letter-spacing:.015em;color:#000}
+.kop-baris.kop-utama{font-size:15.5px}
+.kop-sub{font-size:11.5px;line-height:1.35;margin-top:3px;color:#000}
+.notula-judul{text-align:center;font-weight:700;font-size:16px;letter-spacing:.03em;margin:16px 0 18px;color:#000}
+.notula-meta{width:100%;border-collapse:collapse;border:0;margin-bottom:18px}
+.notula-meta td{border:0;padding:2.5px 3px;vertical-align:top;font-size:14.5px;line-height:1.45;color:#000}
+.nm-lbl{width:136px;white-space:nowrap}
+.nm-sep{width:16px;text-align:center}
+.nm-rata{text-align:justify}
+.notula-kotak{border:2px solid #000;padding:8px 11px;font-weight:700;font-size:14.5px;margin:18px 0 14px;color:#000;text-transform:uppercase}
+.notula-isi p{margin:4px 0 7px;font-size:14.5px;line-height:1.5;color:#000}
+.nr-bab{margin-top:12px!important;text-align:left}
+.nr-bab .nr-no{font-weight:700}
+.nr-sub{margin-top:10px!important;margin-left:22px!important;text-align:left}
+.nr-para{margin-left:22px!important;text-indent:30px;text-align:justify}
+.nr-item{text-align:justify;padding-left:0}
+.nr-panah{margin-left:44px!important;text-indent:-18px}
+.nr-bulat{margin-left:46px!important;text-indent:-16px}
+.nr-kotak-b{margin-left:50px!important;text-indent:-16px}
+.nr-strip{margin-left:64px!important;text-indent:-14px}
+.nr-simbol{display:inline-block;width:14px;text-indent:0}
+.nr-kosong{color:#555!important;font-style:italic}
+.notula-tambahan{margin-top:16px}
+.notula-ol{margin:6px 0 10px 26px;padding-left:14px}
+.notula-ol li{margin-bottom:5px;text-align:justify}
+.notula-tabel-tugas{width:100%;border-collapse:collapse;margin-top:8px}
+.notula-tabel-tugas th,.notula-tabel-tugas td{border:1px solid #000;padding:6px 8px;font-size:13px;vertical-align:top;color:#000}
+.notula-tabel-tugas th{background:#f2f2f2;font-weight:700;text-align:left}
+.notula-ttd{width:100%;border-collapse:collapse;border:0;margin-top:36px;break-inside:avoid;page-break-inside:avoid}
+.notula-ttd td{border:0;vertical-align:top;text-align:center;font-size:14.5px;line-height:1.45;color:#000}
+.ttd-kiri{width:46%}.ttd-kanan{width:54%}.ttd-ruang{height:76px}
+.notula-lampiran{margin-top:28px;padding-top:16px;border-top:1px dashed var(--garis2)}
 @media (max-width:820px){
+  .notula-resmi{padding:20px 16px 26px;font-size:13.5px}
+  .notula-kop-logo{width:58px;padding-right:8px}
+  .notula-kop-logo img{max-width:52px;max-height:52px}
+  .kop-baris{font-size:12px}.kop-baris.kop-utama{font-size:12.5px}.kop-sub{font-size:10px}
+  .nm-lbl{width:96px}
+  .notula-meta td,.notula-isi p,.notula-ttd td{font-size:13.5px}
+  .nr-para{margin-left:12px!important;text-indent:18px}
+  .nr-sub{margin-left:12px!important}
+  .nr-panah,.nr-bulat{margin-left:28px!important}
+  .nr-kotak-b{margin-left:32px!important}
+  .nr-strip{margin-left:42px!important}
   .nav-bawah button{font-size:9.5px}
   .tab-baris{width:100%}.tab-baris button{flex:1;padding:10px 6px;font-size:12px}
   .saringan .isian{flex:1 1 150px;width:auto!important;min-width:0}
@@ -427,10 +478,16 @@ label.centang input{width:18px;height:18px;accent-color:var(--hijau);flex:none;m
   .event-wa{padding:12px 13px}
 }
 @media print{
+  @page{size:A4;margin:1.8cm 2cm 2cm 2.3cm}
   body{background:#fff}
   body>*{display:none!important}
-  #cetak{display:block!important;color:#111;font-size:13px;line-height:1.6}
-  #cetak .dokumen{border:0}
-  #cetak .dokumen-bagian{padding:14px 6px}
-  #cetak a{color:#111;text-decoration:none}
+  #cetak{display:block!important;color:#000;font-family:Arial,Helvetica,sans-serif;font-size:11pt;line-height:1.45}
+  #cetak .dokumen{border:0;box-shadow:none;padding:0;max-width:none;margin:0}
+  #cetak .notula-resmi{font-size:11pt;line-height:1.45}
+  #cetak .kop-baris{font-size:11.5pt}#cetak .kop-baris.kop-utama{font-size:12pt}#cetak .kop-sub{font-size:8.5pt}
+  #cetak .notula-judul{font-size:12pt}
+  #cetak .notula-meta td,#cetak .notula-isi p,#cetak .notula-ttd td{font-size:11pt}
+  #cetak .notula-kotak{font-size:11pt}
+  #cetak .notula-lampiran{border-top:0;padding-top:0;margin-top:0;page-break-before:always;break-before:page}
+  #cetak a{color:#000;text-decoration:none}
 }
