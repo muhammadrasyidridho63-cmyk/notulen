@@ -1,12 +1,12 @@
 /* Service worker Notulen Rapat — HANYA aset statis, path relatif (standar gas-scale-turbo2 §4.7).
    Data rapat, token, dan respons API tidak pernah masuk cache ini;
    draf lokal hidup di IndexedDB. Naikkan versi tiap rilis frontend. */
-const CACHE = 'notulen-rapat-v1.4.0';
+const CACHE = 'notulen-rapat-v1.4.1';
 const ASET = [
   './', './index.html', './404.html', './manifest.webmanifest',
-  './css/app.css?v=1.4.0',
-  './js/config.js?v=1.4.0', './js/api.js?v=1.4.0', './js/lokal.js?v=1.4.0',
-  './js/rekam.js?v=1.4.0', './js/ai-setup.js?v=1.4.0', './js/app.js?v=1.4.0',
+  './css/app.css?v=1.4.1',
+  './js/config.js?v=1.4.1', './js/api.js?v=1.4.1', './js/lokal.js?v=1.4.1',
+  './js/rekam.js?v=1.4.1', './js/ai-setup.js?v=1.4.1', './js/app.js?v=1.4.1',
   './icons/logo-header.svg', './icons/favicon.svg',
   './icons/ikon.svg', './icons/ikon-192.png', './icons/ikon-512.png'
 ];

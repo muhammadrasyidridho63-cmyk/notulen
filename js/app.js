@@ -11,7 +11,7 @@
    ===================================================================== */
 (function () {
   'use strict';
-  var VERSI = '1.4.0';
+  var VERSI = '1.4.1';
   var S = { me: null, pengaturan: {}, pengguna: [], versi: '', mesin: null,
             timer: null, kunciHandler: null, seq: 0, modeCari: 'kata',
             tabAdmin: 'pengguna', saring: {}, tinjau: null, admin: null,
@@ -21,7 +21,7 @@
      saklar WA, bukan data pengguna. */
   var KUNCI_PUBLIK = ['NAMA_APLIKASI', 'NAMA_INSTANSI', 'TAGLINE_HEADER',
     'FOOTER_DESKRIPSI', 'FOOTER_ALAMAT', 'FOOTER_TELEPON', 'FOOTER_EMAIL',
-    'FOOTER_TAUTAN_JSON', 'FOOTER_HAK_CIPTA', 'APP_URL'];
+    'FOOTER_TAUTAN_JSON', 'FOOTER_HAK_CIPTA', 'APP_URL', 'GOOGLE_CLIENT_ID'];
   var TAGLINE_BAWAAN = 'Transkrip langsung · draf AI ditinjau manusia · register notulen';
   var WARNA = ['#1b4332', '#2e7d52', '#7c5800', '#3f5a68', '#6b7280', '#5b4a68', '#74532a', '#2f5d62', '#63413a'];
   var BULAN = ['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];
@@ -95,6 +95,7 @@
       terapkanPublik(r.data || {});
       var k = $('header.kop'); if (k) k.outerHTML = kop();
       var f = $('footer.kaki-app'); if (f) f.outerHTML = kakiApp();
+      if (typeof pasangTombolGoogle === 'function') pasangTombolGoogle();
     }).catch(function () { S.publikTerbang = null; });
     return S.publikTerbang;
   }
@@ -298,6 +299,11 @@
       '<label class="lap" for="l-sandi">Kata sandi</label>' +
       '<input class="isian" id="l-sandi" type="password" autocomplete="current-password" required>' +
       '<button class="tombol gelap jarak" id="l-masuk" style="width:100%">Masuk</button>' +
+      '<div id="g-signin-bungkus" hidden style="margin-top:14px">' +
+      '<div style="display:flex;align-items:center;gap:10px;margin:0 0 12px;color:var(--tinta2);font-size:12px">' +
+      '<span style="flex:1;height:1px;background:var(--garis)"></span><span>atau masuk dengan akun Google terdaftar</span>' +
+      '<span style="flex:1;height:1px;background:var(--garis)"></span></div>' +
+      '<div id="g-signin-btn" style="display:flex;justify-content:center;min-height:42px"></div></div>' +
       '<p class="bantuan jarak-kecil">Lupa kata sandi? Hubungi admin untuk pengaturan ulang.</p>' +
       '</form></section></div></div>', '');
     $('#form-login').onsubmit = function (e) {
@@ -313,10 +319,46 @@
           });
       });
     };
+    pasangTombolGoogle();
     /* Pengunjung baru tetap melihat nama instansi/kop/footer dari server;
        gagal pun login di atas sudah tampil dan tidak terhalangi. */
     Api.hangatkan('app');
     segarkanPublik();
+  }
+  function pasangTombolGoogle(coba) {
+    coba = coba || 0;
+    var cid = atur('GOOGLE_CLIENT_ID');
+    var bungkus = $('#g-signin-bungkus'), wadah = $('#g-signin-btn');
+    if (!bungkus || !wadah) return;
+    if (!cid) { bungkus.hidden = true; return; }
+    if (!(window.google && window.google.accounts && window.google.accounts.id)) {
+      if (coba < 25) setTimeout(function () { pasangTombolGoogle(coba + 1); }, 200);
+      return;
+    }
+    bungkus.hidden = false;
+    if (wadah.dataset.cid === cid && wadah.children.length) return;
+    wadah.dataset.cid = cid;
+    wadah.innerHTML = '';
+    window.google.accounts.id.initialize({
+      client_id: cid,
+      callback: function (resp) {
+        if (!resp || !resp.credential) return;
+        $('#login-galat').innerHTML = '<div class="memuat" style="padding:10px">Memverifikasi akun Google…</div>';
+        Api.call('auth.google', { credential: resp.credential }).then(function (r) {
+          if (!r.success) {
+            $('#login-galat').innerHTML = '<div class="galat">' + esc(r.message || 'Login Google gagal.') + '</div>';
+            return;
+          }
+          Api.simpanToken(r.data.token);
+          terapkanBoot(r.data);
+          pergi('dashboard');
+          prefetchPeran();
+        });
+      }
+    });
+    window.google.accounts.id.renderButton(wadah, {
+      theme: 'outline', size: 'large', text: 'signin_with', shape: 'rectangular', width: Math.min(340, wadah.parentElement.clientWidth || 320)
+    });
   }
   function simpanBootSesi(d) {
     try {
@@ -1790,6 +1832,7 @@
       daftar.map(function (u, i) {
         return '<tr><td class="no-kolom">' + (i + 1) + '</td><td><b>' + esc(u.Nama_Lengkap) + '</b>' +
           '<div class="meta mono">' + esc(u.Username) + ' · ' + esc(u.UserID) + '</div>' +
+          (u.Email ? '<div class="meta">' + esc(u.Email) + '</div>' : '') +
           (u.No_WA ? '<div class="meta">WA ' + esc(u.No_WA) + '</div>' : '') + '</td>' +
           '<td>' + esc(u.Role) + '</td><td><span class="pil ' + (benar(u.Status) ? 'hijau' : 'abu') + '">' +
           (benar(u.Status) ? 'Aktif' : 'Nonaktif') + '</span></td>' +
@@ -1810,6 +1853,9 @@
       '<input class="isian" id="a-user-wa" type="tel" inputmode="tel" autocomplete="off" placeholder="081234567890">' +
       '<p class="bantuan">Format 08… atau +62…, dinormalkan server menjadi 08…. Kosongkan agar pengguna ini ' +
       'tidak menerima notifikasi WA transaksional. Nomor hanya tampil di register Admin ini.</p>' +
+      '<label class="lap">Email Google <span class="samar">(opsional, untuk Masuk dengan Google OAuth 2.0)</span></label>' +
+      '<input class="isian" id="a-user-email" type="email" autocomplete="off" placeholder="nama@gmail.com">' +
+      '<p class="bantuan">Hanya email yang terdaftar di sini yang diizinkan masuk lewat tombol Google.</p>' +
       '<label class="lap">Kata sandi <span class="samar">(min. 8 karakter; pengguna baru, kosongkan saat mengubah)</span></label>' +
       '<input class="isian" id="a-user-sandi" type="password" autocomplete="new-password">' +
       '<div class="baris jarak"><button class="tombol utama" id="a-user-simpan">Simpan pengguna</button>' +
@@ -1825,6 +1871,7 @@
         $('#a-user-username').value = u.Username; $('#a-user-role').value = u.Role;
         $('#a-user-status').value = benar(u.Status) ? 'TRUE' : 'FALSE'; $('#a-user-sandi').value = '';
         $('#a-user-wa').value = u.No_WA || '';
+        $('#a-user-email').value = u.Email || '';
         $('#a-user-judul').textContent = 'Ubah ' + u.Nama_Lengkap;
       };
     });
@@ -1860,7 +1907,7 @@
       e.preventDefault();
       var d = { Username: $('#a-user-username').value.trim(), Nama_Lengkap: $('#a-user-nama').value.trim(),
                 Role: $('#a-user-role').value, Status: $('#a-user-status').value,
-                No_WA: $('#a-user-wa').value.trim() };
+                No_WA: $('#a-user-wa').value.trim(), Email: $('#a-user-email').value.trim() };
       if ($('#a-user-id').value) d.UserID = $('#a-user-id').value;
       if ($('#a-user-sandi').value) d.password = $('#a-user-sandi').value;
       sibuk($('#a-user-simpan'), function () {
@@ -1893,6 +1940,8 @@
       lap('APP_URL', 'Alamat aplikasi (APP_URL)',
         'Alamat publik aplikasi ini, dipakai variabel {link} pada pesan WhatsApp. Hanya http/https.', 'url') +
       '</div></div>' +
+      lap('GOOGLE_CLIENT_ID', 'Google OAuth 2.0 Client ID (opsional)',
+        'Contoh: 1234567890-xxxx.apps.googleusercontent.com. Kosong = tombol Masuk dengan Google disembunyikan.') +
 
       '<h3 class="judul-bagian jarak"><span class="romawi">II.</span>Footer</h3>' +
       '<p class="bantuan">Field yang dikosongkan tidak tampil sama sekali di footer. Isi hanya kontak resmi yang sudah dipastikan.</p>' +
